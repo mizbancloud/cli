@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -266,8 +267,18 @@ func (ts *toolset) definitions() []toolDef {
 	getNoArgs("list_snapshots", "List snapshots", cloudPrefix+"/snapshots",
 		"List the snapshots of the account's cloud servers with id, name, size, disk type, the server they belong to and creation time.")
 	defs = append(defs, ts.snapshotTool())
-	getNoArgs("list_volumes", "List volumes", cloudPrefix+"/volumes",
-		"List the block-storage volumes (disks) of the account: id, name, type (SSD, SAS, NVME), size in GB, status and the server they are attached to.")
+	defs = append(defs, define(ts, ep(http.MethodGet, cloudPrefix+"/volumes"), &sdk.Tool{
+		Name: "list_volumes", Annotations: readAnn("List volumes"), InputSchema: object(nil),
+		Description: "List the block-storage volumes (disks) of the account: id, name, type (SSD, SAS, NVME), size in GB, status and the server they are attached to.",
+	}, func(ctx context.Context, _ noArgs) (any, error) {
+		res, err := ts.call(ctx, http.MethodGet, cloudPrefix+"/volumes", nil, nil)
+		// The API answers 422 "No disks found" for an account without disks: that is an empty list.
+		var apiErr *APIError
+		if errors.As(err, &apiErr) && apiErr.Status == http.StatusUnprocessableEntity && strings.Contains(strings.ToLower(apiErr.Message), "no disks found") {
+			return []any{}, nil
+		}
+		return res, err
+	}))
 	getNoArgs("list_ssh_keys", "List SSH keys", cloudPrefix+"/ssh",
 		"List the SSH public keys saved in the account (id, name, public key), which can be installed on new servers.")
 	getNoArgs("list_firewalls", "List cloud firewalls", cloudPrefix+"/firewall",
