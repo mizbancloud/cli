@@ -51,6 +51,7 @@ func NewRootCmd() *cobra.Command {
 
 	// Ticket commands
 	rootCmd.AddCommand(ticket.NewTicketCmd())
+	rootCmd.AddCommand(newMCPCmd())
 
 	return rootCmd
 }
