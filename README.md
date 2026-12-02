@@ -1,772 +1,527 @@
 # MizbanCloud CLI
 
-[![Go Version](https://img.shields.io/badge/Go-1.21+-00ADD8?style=flat&logo=go)](https://go.dev/)
-[![License](https://img.shields.io/badge/License-GPL--2.0-blue.svg)](LICENSE)
+[![Go Version](https://img.shields.io/badge/Go-1.27-00ADD8?style=flat&logo=go)](https://go.dev/)
+[![License](https://img.shields.io/badge/License-GPL--2.0-blue.svg)](LICENSE.txt)
 [![Platform](https://img.shields.io/badge/Platform-Linux%20%7C%20macOS%20%7C%20Windows-lightgrey)](https://github.com/mizbancloud/cli/releases)
 
-A powerful, feature-rich command-line interface for managing MizbanCloud infrastructure services. Built with Go for cross-platform compatibility and optimal performance.
+`mizban` is the command-line interface for MizbanCloud: cloud servers (IaaS), CDN and support tickets.
+It is built for people at a terminal and for scripts, CI pipelines and AI coding agents:
+
+- machine-readable output with `--output json`,
+- credentials from the environment (`MIZBANCLOUD_API_TOKEN`),
+- one confirmation rule for destructive actions (`--yes`),
+- meaningful exit codes and API error details.
 
 ## Table of Contents
 
-- [Features](#features)
 - [Installation](#installation)
 - [Quick Start](#quick-start)
 - [Authentication](#authentication)
-- [Command Reference](#command-reference)
-  - [Cloud (IaaS)](#cloud-iaas)
-  - [CDN](#cdn)
-  - [Support](#support)
 - [Configuration](#configuration)
 - [Output Formats](#output-formats)
-- [Contributing](#contributing)
+- [Destructive Actions and `--yes`](#destructive-actions-and---yes)
+- [Exit Codes](#exit-codes)
+- [Use with AI agents (MCP)](#use-with-ai-agents-mcp)
+- [Command Reference](#command-reference)
+- [Development](#development)
+- [Security](#security)
 - [License](#license)
-
-## Features
-
-- **Cloud Infrastructure (IaaS)**
-  - Virtual machine lifecycle management
-  - Block storage volumes and snapshots
-  - SSH key management
-  - Security groups and firewall rules
-  - Private network configuration
-
-- **Content Delivery Network (CDN)**
-  - Domain and DNS record management
-  - SSL/TLS certificate provisioning (Let's Encrypt & custom)
-  - Advanced caching controls with purge capabilities
-  - Web Application Firewall (WAF) with rule management
-  - DDoS protection with multiple defense layers
-  - Rate limiting and IP/Geo blocking
-  - Load balancer cluster configuration
-  - Real-time log forwarding
-  - Custom error pages
-
-- **Support System**
-  - Ticket creation and management
-  - Department-based routing
-  - Conversation threading
 
 ## Installation
 
-### Ubuntu/Debian
+Release binaries are published on [GitHub Releases](https://github.com/mizbancloud/cli/releases) for
+Linux, macOS and Windows on amd64 and arm64, together with a `SHA256SUMS` file.
+
+### Install script (Linux and macOS)
 
 ```bash
-# Download binary
-curl -LO https://github.com/mizbancloud/cli/releases/latest/download/mizban-linux-amd64
-
-# Make executable
-chmod +x mizban-linux-amd64
-
-# Move to system path
-sudo mv mizban-linux-amd64 /usr/local/bin/mizban
-
-# Verify installation
-mizban --version
+curl -fsSL https://raw.githubusercontent.com/mizbancloud/cli/main/install.sh | sh
 ```
 
-### macOS
+The script detects your OS and CPU architecture, downloads the matching binary from the latest release,
+verifies it against `SHA256SUMS` (it stops with an error on a mismatch) and installs it as `mizban` into
+`/usr/local/bin` when run as root, otherwise into `~/.local/bin`. It finishes by printing `mizban --version`.
 
-```bash
-# Intel Mac
-curl -LO https://github.com/mizbancloud/cli/releases/latest/download/mizban-darwin-amd64
-chmod +x mizban-darwin-amd64
-sudo mv mizban-darwin-amd64 /usr/local/bin/mizban
+Options (environment variables): `MIZBAN_VERSION=v1.2.0` installs a specific release,
+`MIZBAN_INSTALL_DIR=/opt/bin` changes the target directory.
 
-# Apple Silicon (M1/M2/M3)
-curl -LO https://github.com/mizbancloud/cli/releases/latest/download/mizban-darwin-arm64
-chmod +x mizban-darwin-arm64
-sudo mv mizban-darwin-arm64 /usr/local/bin/mizban
+### Install script (Windows PowerShell)
 
-# Verify installation
-mizban --version
-```
-
-### Windows
-
-**PowerShell:**
 ```powershell
-# Download binary
-Invoke-WebRequest -Uri "https://github.com/mizbancloud/cli/releases/latest/download/mizban-windows-amd64.exe" -OutFile "mizban.exe"
+irm https://raw.githubusercontent.com/mizbancloud/cli/main/install.ps1 | iex
+```
 
-# Move to a directory in your PATH (e.g., C:\Windows or create custom folder)
-Move-Item mizban.exe C:\Windows\mizban.exe
+Installs `mizban.exe` into `%LOCALAPPDATA%\mizban\bin`, adds that directory to your user `PATH` and verifies
+the download against `SHA256SUMS`. Open a new terminal afterwards. The same `MIZBAN_VERSION` and
+`MIZBAN_INSTALL_DIR` variables are supported; `MIZBAN_NO_MODIFY_PATH=1` leaves `PATH` unchanged.
 
-# Verify installation
+### Manual download
+
+Pick the file for your platform:
+
+| Platform              | File                       |
+|-----------------------|----------------------------|
+| Linux x86-64          | `mizban-linux-amd64`       |
+| Linux ARM64           | `mizban-linux-arm64`       |
+| macOS Intel           | `mizban-darwin-amd64`      |
+| macOS Apple Silicon   | `mizban-darwin-arm64`      |
+| Windows x86-64        | `mizban-windows-amd64.exe` |
+| Windows ARM64         | `mizban-windows-arm64.exe` |
+
+```bash
+curl -fLO https://github.com/mizbancloud/cli/releases/latest/download/mizban-linux-amd64
+curl -fLO https://github.com/mizbancloud/cli/releases/latest/download/SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS      # macOS: shasum -a 256 -c --ignore-missing SHA256SUMS
+chmod +x mizban-linux-amd64
+sudo mv mizban-linux-amd64 /usr/local/bin/mizban
 mizban --version
 ```
 
-**Manual Installation:**
-1. Download `mizban-windows-amd64.exe` from [Releases](https://github.com/mizbancloud/cli/releases)
-2. Rename to `mizban.exe`
-3. Move to a folder in your PATH (e.g., `C:\Program Files\mizban\`)
-4. Or add the folder to your system PATH environment variable
+### Build from source
 
-### Build from Source
-
-Requires Go 1.21 or later.
+Requires Go 1.27.4 or later (`go.mod` pins `toolchain go1.27.4`).
 
 ```bash
 git clone https://github.com/mizbancloud/cli.git
 cd cli
-
-# Build for current platform
-make build
-
-# Platform-specific builds
-make linux
-make darwin
-make windows
+make build          # bin/mizban, with version, commit and build date
+make cross          # all release targets in bin/
 ```
+
+Or install with the Go toolchain: `go install github.com/mizbancloud/cli/cmd/mizban@latest`.
 
 ## Quick Start
 
 ```bash
-# 1. Authenticate with your API token
-mizban login --token YOUR_API_TOKEN
+# 1. Authenticate (create an API token in the MizbanCloud panel first)
+export MIZBANCLOUD_API_TOKEN=...        # or: mizban login
 
 # 2. List your cloud servers
 mizban server list
 
-# 3. List your CDN domains
-mizban domain list
+# 3. List your CDN domains as JSON
+mizban domain list -o json
 
-# 4. Check your profile
+# 4. Check who you are
 mizban profile show
 ```
 
 ## Authentication
 
-The CLI supports multiple authentication methods:
+The CLI authenticates every request with an **API token** sent as `Authorization: Bearer <token>`.
+Create tokens in the [MizbanCloud panel](https://panel.mizbancloud.com). Tokens can be **read-only**:
+the API refuses any change made with them (`HTTP 403`, exit code 3).
+
+**For automation and AI agents, use a read-only token** unless the job really has to change resources,
+and pass it through the environment rather than the command line.
+
+There are two ways to provide the token:
 
 ```bash
-# Interactive login (prompts for token)
-mizban login
+# 1. Environment variable (recommended for scripts, CI and agents; nothing is written to disk)
+export MIZBANCLOUD_API_TOKEN=...
 
-# Direct token authentication
-mizban login --token YOUR_API_TOKEN
+# 2. Save it in the config file
+mizban login                                   # prompts for the token (input hidden)
+echo "$TOKEN" | mizban login --token-stdin     # reads it from stdin
+mizban login --token "$TOKEN"                  # works, but the token lands in shell history
 
-# Environment variable
-export MIZBAN_API_TOKEN=YOUR_API_TOKEN
-mizban server list
-
-# Logout and clear credentials
-mizban logout
+mizban logout                                  # removes the saved token
 ```
 
-API tokens can be generated from the [MizbanCloud Dashboard](https://panel.mizbancloud.com/profile/api-keys).
+`mizban login` verifies the token against the API before saving it. The CLI never prints the token,
+neither in normal output nor in error messages.
+
+Precedence, highest first:
+
+| Setting      | 1st                      | 2nd                                       | 3rd                                  |
+|--------------|--------------------------|-------------------------------------------|--------------------------------------|
+| API token    | `MIZBANCLOUD_API_TOKEN`  | `token` saved by `mizban login`           | (none: commands fail with exit code 3) |
+| API base URL | `MIZBANCLOUD_API_URL`    | `base_url` in the config file             | `https://auth.mizbancloud.com/api`   |
+
+`mizban login --url <url>` verifies the token against `<url>` and saves it as `base_url`.
+
+## Configuration
+
+The config file is `~/.mizbancloud/config.yaml` (`%USERPROFILE%\.mizbancloud\config.yaml` on Windows),
+created with owner-only permissions:
+
+```yaml
+token: your-api-token
+base_url: https://auth.mizbancloud.com/api
+```
+
+### Environment variables
+
+| Variable                | Description                                                   |
+|-------------------------|---------------------------------------------------------------|
+| `MIZBANCLOUD_API_TOKEN` | API token; overrides the saved token                          |
+| `MIZBANCLOUD_API_URL`   | API base URL; overrides `base_url` from the config file       |
+| `MIZBANCLOUD_CONFIG`    | Path of an alternative config file                            |
+
+Environment values are never written to the config file.
+
+## Output Formats
+
+Every command accepts the global flag `--output`/`-o`:
+
+- `table` (default): human-readable text.
+- `json`: exactly one JSON document on **stdout** and nothing else.
+
+```bash
+mizban server list -o json
+mizban domain get 123 -o json | jq '.name'
+mizban dns list --domain 1 -o json | jq '.[] | select(.type == "A")'
+```
+
+In JSON mode:
+
+- **list, get, show and status commands** print the `data` returned by the API unchanged
+  (an array or an object; an empty list is `[]`).
+- **commands that change something** print
+  `{"success": true, "message": "...", "data": ...}` where `data` is the API response data, if any.
+- **errors** are printed to **stderr** as
+  `{"error": {"message": "...", "exit_code": 1, "status": 422, "api_message": "...", "errors": {"field": ["..."]}}}`;
+  stdout stays empty.
+
+Prompts, warnings and errors always go to stderr in every mode, so stdout can be piped safely.
+`--json` is accepted as a shorthand for `--output json`.
+
+## Destructive Actions and `--yes`
+
+Commands that delete or detach something, revoke a key, purge the whole cache, or interrupt a running
+server (power off, reboot, restart, rebuild, rescue mode) ask for confirmation. The rule is the same
+for all of them:
+
+- In a terminal, the CLI shows what will happen and asks you to type the resource ID (or `yes`).
+- `--yes` / `-y` skips the prompt (`--force` / `-f` is accepted as an alias).
+- When stdin is **not** a terminal (scripts, CI, AI agents) and `--yes` was not given, the command
+  refuses to run and exits with code 5:
+
+  ```
+  Error: destructive action: re-run with --yes after the user confirmed (permanently delete server 42 and its data; stdin is not a terminal)
+  ```
+
+  Piped input is never read as consent. Agents should ask the user, then re-run with `--yes`.
+
+```bash
+mizban server delete 42            # prompts
+mizban server delete 42 --yes      # no prompt
+```
+
+Commands that require confirmation:
+
+| Area          | Commands |
+|---------------|----------|
+| Servers       | `server delete`, `server power off`, `server power reboot`, `server power restart`, `server rebuild`, `server rescue enable`, `server rescue disable` |
+| Storage       | `volume delete`, `volume detach`, `snapshot delete` |
+| Access        | `ssh-key delete`, `profile api-keys delete` |
+| Networking    | `firewall delete`, `firewall detach`, `firewall rule delete`, `network delete`, `network detach` |
+| CDN domains   | `domain delete`, `dns delete`, `dns custom-ns delete`, `dns dnssec disable` |
+| CDN TLS       | `ssl delete`, `ssl detach`, `ssl detach-default` |
+| CDN cache     | `cache purge --all` (purging specific `--url`s needs no confirmation) |
+| CDN security  | `waf firewall unblock-ip`, `waf firewall unblock-country`, `access-rules remove-ip`, `access-rules remove-country` |
+| CDN routing   | `cluster delete`, `cluster server delete`, `cluster unassign`, `page-rules delete-path`, `page-rules delete-rule`, `custom-pages delete`, `log-forwarder delete` |
+
+## Exit Codes
+
+| Code | Meaning |
+|------|---------|
+| 0 | Success |
+| 1 | Error: the API rejected the request (e.g. HTTP 422 validation, 5xx), network failure, unexpected response |
+| 2 | Invalid usage: unknown command or flag, missing argument or required flag, invalid `--output` |
+| 3 | Authentication or permission error: no token, invalid/expired token (HTTP 401), not allowed (HTTP 403, e.g. read-only token) |
+| 4 | Resource not found (HTTP 404) |
+| 5 | Destructive action not confirmed (no `--yes` without a terminal, or the prompt was declined) |
+| 6 | Rate limited (HTTP 429); retry later |
+
+API errors include the HTTP status, the API message and per-field validation messages, for example:
+
+```
+Error: API error (HTTP 422): The given data was invalid.
+  - name: The name field is required.
+```
+
+## Use with AI agents (MCP)
+
+See `mizban mcp --help`.
 
 ## Command Reference
 
+Run `mizban <command> --help` for all flags. IDs are numeric unless noted.
+Commands marked † require confirmation (see above).
+
 ### Cloud (IaaS)
 
-#### Server Management
+#### Servers
 
 ```bash
-# List all servers
-mizban server list [--json]
-
-# Create a new server
-mizban server create \
-  --name web-server \
-  --os ubuntu-22.04 \
-  --cpu 2 \
-  --ram 2048 \
-  --storage 40 \
-  --datacenter tehran-1
-
-# Get server details
-mizban server get <server-id> [--json]
-
-# Power operations
+mizban server list
+mizban server get <server-id>
+mizban server create --name web-1 --os ubuntu-22.04 --cpu 2 --ram 2048 --storage 40 [--datacenter 1] [--ssh-key <key-id>]
+mizban server rename <server-id> --name web-2
 mizban server power on <server-id>
-mizban server power off <server-id>
-mizban server power reboot <server-id>
-
-# Access VNC console
-mizban server vnc <server-id>
-
-# Resize server resources
-mizban server resize <server-id> --cpu 4 --ram 4096
-
-# Delete server
-mizban server delete <server-id> [--force]
+mizban server power off <server-id>          # †
+mizban server power reboot <server-id>       # †
+mizban server power restart <server-id>      # †
+mizban server rebuild <server-id> --os ubuntu-24.04   # † erases the disk
+mizban server rescue enable <server-id>      # † reboots into rescue mode
+mizban server rescue disable <server-id>     # † reboots back
+mizban server vnc <server-id>                # VNC console URL
+mizban server logs <server-id>
+mizban server reports <server-id>
+mizban server delete <server-id>             # †
 ```
 
-#### Volume Management
+#### Volumes and snapshots
 
 ```bash
-# List volumes
-mizban volume list [--json]
-
-# Create volume
-mizban volume create --name data-vol --size 100
-
-# Attach/Detach operations
+mizban volume list
+mizban volume get <volume-id>
+mizban volume create --name data --size 100 [--datacenter 1]
 mizban volume attach <volume-id> --server <server-id>
-mizban volume detach <volume-id>
-
-# Resize volume
+mizban volume detach <volume-id> --server <server-id>   # †
 mizban volume resize <volume-id> --size 200
+mizban volume delete <volume-id>                        # †
 
-# Delete volume
-mizban volume delete <volume-id> [--force]
-```
-
-#### Snapshots
-
-```bash
-# List snapshots
-mizban snapshot list [--json]
-
-# Create snapshot
+mizban snapshot list
+mizban snapshot get <snapshot-id>
 mizban snapshot create --name backup-$(date +%Y%m%d) --server <server-id>
-
-# Restore from snapshot
-mizban snapshot restore <snapshot-id> --server <server-id>
-
-# Delete snapshot
-mizban snapshot delete <snapshot-id>
+mizban snapshot delete <snapshot-id>                    # †
 ```
 
-#### SSH Keys
+#### SSH keys
 
 ```bash
-# List SSH keys
 mizban ssh-key list
-
-# Add existing key
-mizban ssh-key add --name laptop --key "ssh-rsa AAAA..."
-
-# Generate new key pair
-mizban ssh-key generate --name production
-
-# Delete key
-mizban ssh-key delete <key-id>
+mizban ssh-key get <key-id>
+mizban ssh-key add --name laptop --key "ssh-ed25519 AAAA..."
+mizban ssh-key generate --name production    # prints a new private key once
+mizban ssh-key delete <key-id>               # †
 ```
 
-#### Firewall (Security Groups)
+#### Firewalls (security groups)
 
 ```bash
-# List firewalls
 mizban firewall list
-
-# Create firewall
-mizban firewall create --name web-traffic
-
-# Add rules
-mizban firewall rule add --firewall <id> \
-  --direction ingress \
-  --protocol tcp \
-  --port-min 80 \
-  --port-max 80 \
-  --remote 0.0.0.0/0
-
-mizban firewall rule add --firewall <id> \
-  --direction ingress \
-  --protocol tcp \
-  --port-min 443 \
-  --port-max 443
-
-# Attach to server
+mizban firewall create --name web
+mizban firewall rule add --firewall <id> --direction ingress --protocol tcp --port-min 443 --port-max 443 --remote-ip 0.0.0.0/0
+mizban firewall rule delete <rule-id>                  # †
 mizban firewall attach <firewall-id> --server <server-id>
-
-# Detach from server
-mizban firewall detach <firewall-id> --server <server-id>
+mizban firewall detach <firewall-id> --server <server-id>   # †
+mizban firewall delete <firewall-id>                   # †
 ```
 
-#### Private Networks
+#### Private networks
 
 ```bash
-# List networks
 mizban network list
-
-# Create network
-mizban network create --name internal --cidr 10.0.0.0/24
-
-# Attach server to network
-mizban network attach <network-id> --server <server-id>
-
-# Detach server
-mizban network detach <network-id> --server <server-id>
+mizban network create --name internal --cidr 10.0.0.0/24 [--datacenter 1]
+mizban network attach <network-id> --server <server-id> [--ip 10.0.0.10]
+mizban network detach <network-id> --server <server-id>     # †
+mizban network delete <network-id>                     # †
 ```
-
----
 
 ### CDN
 
-#### Domain Management
+Most CDN commands take the domain ID with `--domain <domain-id>`.
+
+#### Domains and plans
 
 ```bash
-# List domains
-mizban domain list [--json]
-
-# Add domain
+mizban domain list
+mizban domain get <domain-id>
 mizban domain add --domain example.com
-
-# Get domain details (includes nameserver info)
-mizban domain get <domain-id> [--json]
-
-# Get domain WHOIS information
 mizban domain whois <domain-id>
-
-# Get traffic usage
-mizban domain usage <domain-id> --period month
-
-# Get traffic reports
-mizban domain reports --domain <domain-id> --period week [--json]
-
-# Set redirect mode (none/www/naked)
-mizban domain redirect-mode --domain <domain-id> --mode www
-
-# Delete domain
-mizban domain delete <domain-id> [--force]
+mizban domain usage <domain-id>
+mizban domain reports --domain <domain-id> --period week
+mizban domain redirect-mode --domain <domain-id> --mode www     # none | www | naked
+mizban domain delete <domain-id>                                 # †
+mizban plan list
 ```
 
-#### DNS Records
+#### DNS
 
 ```bash
-# List records
-mizban dns list --domain <domain-id> [--json]
-
-# Get single record
+mizban dns list --domain <domain-id>
 mizban dns get <record-id> --domain <domain-id>
-
-# List proxiable records
 mizban dns proxiable --domain <domain-id>
-
-# Add records
-mizban dns add --domain <domain-id> \
-  --type A \
-  --name @ \
-  --destination 203.0.113.50 \
-  --ttl 3600 \
-  --proxy
-
-mizban dns add --domain <domain-id> \
-  --type CNAME \
-  --name www \
-  --destination example.com \
-  --proxy
-
-mizban dns add --domain <domain-id> \
-  --type MX \
-  --name @ \
-  --destination mail.example.com \
-  --priority 10
-
-# Update record
-mizban dns update --domain <domain-id> \
-  --record <record-id> \
-  --destination 203.0.113.100
-
-# Delete record
-mizban dns delete <record-id> --domain <domain-id>
-
-# Import/Export zone files
+mizban dns add --domain <domain-id> --type A --name @ --destination 203.0.113.50 --ttl 3600 --proxy
+mizban dns add --domain <domain-id> --type MX --name @ --destination mail.example.com --priority 10
+mizban dns update --domain <domain-id> --record <record-id> --type A --name @ --destination 203.0.113.60
+mizban dns delete <record-id> --domain <domain-id>               # †
 mizban dns export --domain <domain-id> > zone.txt
 mizban dns import --domain <domain-id> --zone "$(cat zone.txt)"
-
-# Auto-fetch records from current nameservers
 mizban dns fetch-records --domain <domain-id>
-
-# Custom nameservers (vanity NS)
 mizban dns custom-ns get --domain <domain-id>
 mizban dns custom-ns set --domain <domain-id> --ns1 ns1.example.com --ns2 ns2.example.com
-mizban dns custom-ns delete --domain <domain-id>
-
-# DNSSEC management
+mizban dns custom-ns delete --domain <domain-id>                 # †
 mizban dns dnssec status --domain <domain-id>
 mizban dns dnssec enable --domain <domain-id>
-mizban dns dnssec disable --domain <domain-id>
+mizban dns dnssec disable --domain <domain-id>                   # † remove the DS record at the registrar first
 ```
 
-#### SSL/TLS Certificates
+#### SSL/TLS
 
 ```bash
-# List certificates
-mizban ssl list --domain <domain-id> [--json]
-
-# Get SSL status and settings
+mizban ssl list --domain <domain-id>
 mizban ssl status --domain <domain-id>
-
-# Get certificate info
 mizban ssl info --domain <domain-id>
-
-# Request free Let's Encrypt certificate
 mizban ssl request-free --domain <domain-id>
-
-# Add custom certificate
-mizban ssl add-custom --domain <domain-id> \
-  --cert "$(cat cert.pem)" \
-  --key "$(cat key.pem)" \
-  --chain "$(cat chain.pem)"
-
-# Attach certificate to DNS records
+mizban ssl add-custom --domain <domain-id> --cert "$(cat cert.pem)" --key "$(cat key.pem)" [--chain "$(cat chain.pem)"]
 mizban ssl attach --domain <domain-id> --cert <cert-id> --records 1,2,3
-
-# Detach certificate
-mizban ssl detach --domain <domain-id> --records 1,2,3
-
-# Use default MizbanCloud SSL
+mizban ssl detach --domain <domain-id> --records 1,2,3           # †
 mizban ssl attach-default --domain <domain-id>
-mizban ssl detach-default --domain <domain-id>
+mizban ssl detach-default --domain <domain-id>                   # †
+mizban ssl delete <cert-id> --domain <domain-id>                 # †
 
-# Delete certificate
-mizban ssl delete <cert-id> --domain <domain-id>
-
-# SSL Settings
 mizban ssl settings tls-version --domain <domain-id> --version 1.2
 mizban ssl settings hsts --domain <domain-id> --enabled --max-age 31536000 --include-subdomains --preload
 mizban ssl settings redirect --domain <domain-id> --enabled
-mizban ssl settings backend-protocol --domain <domain-id> --protocol https
+mizban ssl settings backend-protocol --domain <domain-id> --protocol https    # http | https | auto
 mizban ssl settings h3 --domain <domain-id> --enabled
-mizban ssl settings csp-override --domain <domain-id> --enabled
+mizban ssl settings csp-override --domain <domain-id> --enabled=false
 ```
 
-#### Cache Management
+#### Cache
 
 ```bash
-# Get cache status
-mizban cache status --domain <domain-id> [--json]
-
-# Set cache mode (standard/aggressive/no-cache)
-mizban cache mode --domain <domain-id> --mode aggressive
-
-# Developer mode (bypass cache)
+mizban cache status --domain <domain-id>
+mizban cache mode --domain <domain-id> --mode aggressive          # standard | aggressive | no-cache
 mizban cache dev-mode --domain <domain-id> --enabled
-
-# Always online mode
 mizban cache always-online --domain <domain-id> --enabled
-
-# Cookie caching
-mizban cache cache-cookies --domain <domain-id> --enabled
-
-# Purge cache
-mizban cache purge --domain <domain-id> --all
-mizban cache purge --domain <domain-id> --url https://example.com/page.html
-
-# Cache TTL settings
-mizban cache settings ttl --domain <domain-id> --ttl 86400
-mizban cache settings browser --domain <domain-id> --mode override --ttl 3600
+mizban cache cache-cookies --domain <domain-id> --enabled=false
+mizban cache purge --domain <domain-id> --url https://example.com/a.css --url https://example.com/b.js
+mizban cache purge --domain <domain-id> --all                     # †
+mizban cache settings ttl --domain <domain-id> --mode aggressive --ttl 86400
+mizban cache settings browser --domain <domain-id> --mode override --ttl 3600   # respect | override
 mizban cache settings errors-ttl --domain <domain-id> --ttl 300
-
-# Minification
 mizban cache settings minify --domain <domain-id> --html --css --js
-
-# Image optimization
 mizban cache settings image webp --domain <domain-id> --enabled
 mizban cache settings image resize --domain <domain-id> --enabled
 ```
 
-#### Web Application Firewall (WAF)
+#### WAF, access rules, DDoS and rate limiting
 
 ```bash
-# Get WAF status
-mizban waf status --domain <domain-id> [--json]
-
-# Enable/Disable WAF
-mizban waf enable --domain <domain-id> --mode block
+mizban waf status --domain <domain-id>
+mizban waf enable --domain <domain-id> --mode block                # block | simulate
 mizban waf disable --domain <domain-id>
-
-# List WAF layers
 mizban waf layers --domain <domain-id>
-
-# List and manage rules
 mizban waf rules list --domain <domain-id>
 mizban waf rules disabled --domain <domain-id>
-mizban waf rules toggle --domain <domain-id> --rule <rule-id> --enabled
-
-# Toggle rule groups
+mizban waf rules toggle --domain <domain-id> --rule <rule-id> --enabled=false
 mizban waf groups toggle --domain <domain-id> --group <group-id> --enabled
-
-# IP/Country firewall (legacy - use access-rules instead)
-mizban waf firewall block-ip --domain <domain-id> --ip 1.2.3.4 --action block
-mizban waf firewall unblock-ip --domain <domain-id> --ip 1.2.3.4
+mizban waf firewall block-ip --domain <domain-id> --ip 192.0.2.1 --action block
+mizban waf firewall unblock-ip --domain <domain-id> --ip 192.0.2.1           # †
 mizban waf firewall block-country --domain <domain-id> --country CN
-mizban waf firewall unblock-country --domain <domain-id> --country CN
-```
+mizban waf firewall unblock-country --domain <domain-id> --country CN        # †
 
-#### Access Rules (IP/Geo Blocking)
-
-```bash
-# Get access rules status
-mizban access-rules status --domain <domain-id> [--json]
-
-# IP-based rules
-mizban access-rules add-ip --domain <domain-id> --ip 192.168.1.0/24 --action allow
-mizban access-rules add-ip --domain <domain-id> --ip 10.0.0.1 --action block
-mizban access-rules add-ip --domain <domain-id> --ip 172.16.0.1 --action challenge
-mizban access-rules remove-ip --domain <domain-id> --ip 10.0.0.1
-
-# Country-based rules
+mizban access-rules status --domain <domain-id>
+mizban access-rules add-ip --domain <domain-id> --ip 192.0.2.0/24 --action allow   # block | allow | challenge
+mizban access-rules remove-ip --domain <domain-id> --ip 192.0.2.0/24               # †
 mizban access-rules add-country --domain <domain-id> --country CN --action block
-mizban access-rules add-country --domain <domain-id> --country IR --action allow
-mizban access-rules remove-country --domain <domain-id> --country CN
-```
+mizban access-rules remove-country --domain <domain-id> --country CN               # †
 
-#### DDoS Protection
+mizban ddos status --domain <domain-id>
+mizban ddos mode --domain <domain-id> --mode high                  # off | normal | high | under_attack
+mizban ddos captcha --domain <domain-id> --module turnstile        # recaptcha | hcaptcha | turnstile
+mizban ddos ttl cookie --domain <domain-id> --ttl 3600             # also: ttl js, ttl captcha
 
-```bash
-# Get DDoS status
-mizban ddos status --domain <domain-id> [--json]
-
-# Set protection mode
-mizban ddos mode --domain <domain-id> --mode normal      # Standard protection
-mizban ddos mode --domain <domain-id> --mode high        # High protection
-mizban ddos mode --domain <domain-id> --mode under_attack # Maximum protection
-mizban ddos mode --domain <domain-id> --mode off         # Disable
-
-# Configure captcha module
-mizban ddos captcha --domain <domain-id> --module recaptcha
-mizban ddos captcha --domain <domain-id> --module hcaptcha
-mizban ddos captcha --domain <domain-id> --module turnstile
-
-# Set challenge TTLs
-mizban ddos ttl cookie --domain <domain-id> --ttl 3600
-mizban ddos ttl js --domain <domain-id> --ttl 1800
-mizban ddos ttl captcha --domain <domain-id> --ttl 7200
-```
-
-#### Rate Limiting
-
-```bash
-# Get rate limit status
-mizban ratelimit status --domain <domain-id> [--json]
-
-# Configure rate limiting
-mizban ratelimit set --domain <domain-id> \
-  --limit 100 \
-  --window 60 \
-  --block 300
-
-# Enable/Disable
-mizban ratelimit enable --domain <domain-id>
+mizban ratelimit status --domain <domain-id>
+mizban ratelimit set --domain <domain-id> --request-count 100 --block-time 60 [--methods GET,POST] [--ips 192.0.2.1] [--countries IR]
+mizban ratelimit enable --domain <domain-id> [--request-count 100 --block-time 60]
 mizban ratelimit disable --domain <domain-id>
 ```
 
-#### Load Balancer Clusters
+#### Load-balancer clusters and page rules
 
 ```bash
-# List clusters
-mizban cluster list --domain <domain-id> [--json]
-
-# List cluster assignments
+mizban cluster list --domain <domain-id>
 mizban cluster assignments --domain <domain-id>
-
-# Create cluster pool
-mizban cluster add --domain <domain-id> \
-  --name backend-pool \
-  --port 443 \
-  --method roundrobin \
-  --error-reporting
-
-# Update cluster
-mizban cluster update --domain <domain-id> \
-  --cluster <cluster-id> \
-  --method leastconn
-
-# Delete cluster
-mizban cluster delete --domain <domain-id> --cluster <cluster-id> [--force]
-
-# Server management
-mizban cluster server add --domain <domain-id> \
-  --cluster <cluster-id> \
-  --address 10.0.0.1 \
-  --port 8080 \
-  --weight 100 \
-  --protocol HTTPS
-
-mizban cluster server delete --domain <domain-id> \
-  --cluster <cluster-id> \
-  --server <server-id> [--force]
-
-# Assign cluster to path
+mizban cluster add --domain <domain-id> --name backend --port 443 --method roundrobin
+mizban cluster update --domain <domain-id> --cluster <cluster-id> --method leastconn
+mizban cluster server add --domain <domain-id> --cluster <cluster-id> --address 10.0.0.1 --port 8080 --weight 100 --protocol HTTPS
+mizban cluster server delete --domain <domain-id> --cluster <cluster-id> --server <server-id>   # †
 mizban cluster assign --domain <domain-id> --cluster <cluster-id> --path <path-id>
-mizban cluster unassign --domain <domain-id> --cluster <cluster-id> --path <path-id>
-```
+mizban cluster unassign --domain <domain-id> --cluster <cluster-id> --path <path-id>          # †
+mizban cluster delete --domain <domain-id> --cluster <cluster-id>                              # †
 
-#### Page Rules
-
-```bash
-# List page rules/paths
-mizban page-rules list --domain <domain-id> [--json]
-mizban page-rules list --domain <domain-id> --type waf
-mizban page-rules list --domain <domain-id> --type ratelimit
-
-# Add path
+mizban page-rules list --domain <domain-id> [--type waf]           # all | waf | ratelimit | ddos | firewall
 mizban page-rules add-path --domain <domain-id> --path "/api/*" --priority 1
-
-# Set rule for path
-mizban page-rules set-rule --domain <domain-id> \
-  --path <path-id> \
-  --type cache \
-  --settings '{"ttl": 3600, "mode": "aggressive"}'
-
-# Delete rule from path
-mizban page-rules delete-rule --domain <domain-id> --path <path-id> --type cache
-
-# Delete path
-mizban page-rules delete-path <path-id> --domain <domain-id> [--force]
+mizban page-rules set-rule --domain <domain-id> --path <path-id> --type cache --settings '{"ttl": 3600}'
+mizban page-rules delete-rule --domain <domain-id> --path <path-id> --type cache   # †
+mizban page-rules delete-path <path-id> --domain <domain-id>                       # †
 ```
 
-#### Custom Error Pages
+#### Custom error pages and log forwarding
 
 ```bash
-# Get custom pages
-mizban custom-pages get --domain <domain-id> [--json]
+mizban custom-pages get --domain <domain-id>
+mizban custom-pages set --domain <domain-id> --code 503 --html "<h1>Maintenance</h1>"
+mizban custom-pages delete --domain <domain-id> --code 503        # †
 
-# Set custom error page
-mizban custom-pages set --domain <domain-id> \
-  --code 503 \
-  --content "<html><body><h1>Maintenance</h1></body></html>"
-
-# Delete custom page
-mizban custom-pages delete --domain <domain-id> --code 503
+mizban log-forwarder list --domain <domain-id>
+mizban log-forwarder add --domain <domain-id> --name prod --type elasticsearch --endpoint https://es.example.com:9200 [--config '{"index":"cdn"}']
+mizban log-forwarder update --domain <domain-id> --forwarder <forwarder-id> --enabled=false
+mizban log-forwarder delete <forwarder-id> --domain <domain-id>   # †
 ```
 
-#### Log Forwarding
+### Support tickets
 
 ```bash
-# List log forwarders
-mizban log-forwarder list --domain <domain-id> [--json]
-
-# Add log forwarder
-mizban log-forwarder add --domain <domain-id> \
-  --name production-logs \
-  --type elasticsearch \
-  --endpoint https://es.example.com:9200 \
-  --enabled \
-  --config '{"index": "cdn-logs", "username": "elastic"}'
-
-# Update forwarder
-mizban log-forwarder update --domain <domain-id> \
-  --forwarder <forwarder-id> \
-  --enabled=false
-
-# Delete forwarder
-mizban log-forwarder delete <forwarder-id> --domain <domain-id> [--force]
-```
-
-#### CDN Plans
-
-```bash
-# List available plans
-mizban plan list [--json]
-```
-
----
-
-### Support
-
-#### Ticket Management
-
-```bash
-# List tickets
-mizban ticket list [--json]
-mizban ticket list --status open
-mizban ticket list --status closed
-
-# List departments
+mizban ticket list [--status open]
 mizban ticket departments
-
-# Create ticket
-mizban ticket create \
-  --subject "Technical Issue" \
-  --message "Detailed description..." \
-  --department support \
-  --priority high
-
-# Get ticket details
-mizban ticket get <ticket-id> [--json]
-
-# Reply to ticket
-mizban ticket reply <ticket-id> --message "Follow-up message..."
-
-# Close ticket
+mizban ticket create --subject "Technical issue" --message "Details..." --department support --priority high
+mizban ticket get <ticket-id>
+mizban ticket reply <ticket-id> --message "Follow-up..."
 mizban ticket close <ticket-id>
 ```
 
----
-
-### Profile & Settings
+### Profile, API keys and version
 
 ```bash
-# View profile
-mizban profile show [--json]
+mizban profile show
+mizban profile update --name "Jane Doe" --phone "+98..."
+mizban profile api-keys list                       # token values are masked
+mizban profile api-keys create --name "CI"         # prints the new token once
+mizban profile api-keys delete <key-id>            # † revokes the key
 
-# Update profile
-mizban profile update --name "John Doe" --phone "+1234567890"
-
-# Manage API keys
-mizban profile api-keys list
-mizban profile api-keys create --name "CI/CD Pipeline"
-mizban profile api-keys delete <key-id>
+mizban --version                                   # version, commit and build date
+mizban version -o json
 ```
 
-## Configuration
-
-The CLI stores configuration in `~/.mizbancloud/config.yaml`:
-
-```yaml
-api_token: your-api-token-here
-base_url: https://auth.mizbancloud.com/api
-```
-
-### Environment Variables
-
-| Variable | Description |
-|----------|-------------|
-| `MIZBAN_API_TOKEN` | API authentication token |
-| `MIZBAN_BASE_URL` | API base URL (optional) |
-| `MIZBAN_CONFIG_PATH` | Custom config file path |
-
-## Output Formats
-
-All list and get commands support JSON output for scripting:
+## Development
 
 ```bash
-# JSON output
-mizban server list --json
-mizban domain get 123 --json | jq '.name'
-
-# Use with other tools
-mizban dns list --domain 1 --json | jq '.[] | select(.type == "A")'
+go vet ./...
+go test ./...
+make build        # bin/mizban
+make cross        # bin/mizban-<os>-<arch>[.exe] for all release targets
 ```
 
-## Exit Codes
+Tests run against a local `httptest` server; they never call the real API.
 
-| Code | Description |
-|------|-------------|
-| 0 | Success |
-| 1 | General error |
-| 2 | Authentication error |
-| 3 | Network error |
-| 4 | Resource not found |
-
-## Contributing
-
-We welcome contributions! Please see our [Contributing Guide](CONTRIBUTING.md) for details.
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
+Releases are automated: pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`, which vets, tests,
+builds static binaries for all six targets with the version, commit and build date embedded, writes
+`SHA256SUMS` and publishes the GitHub release. Tags with a suffix (e.g. `v1.2.0-rc.1`) are published as
+pre-releases.
 
 ## Security
 
-If you discover a security vulnerability, please email security@mizbancloud.com instead of opening a public issue.
+If you discover a security vulnerability, please email security@mizbancloud.com instead of opening a
+public issue.
 
 ## License
 
-This project is licensed under the GNU General Public License v2.0 - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the GNU General Public License v2.0; see [LICENSE.txt](LICENSE.txt).
 
 ---
 
 <p align="center">
-  <strong>MizbanCloud CLI</strong> - Cloud Infrastructure at Your Fingertips
+  <strong>MizbanCloud CLI</strong>
   <br>
   <a href="https://mizbancloud.com">Website</a> •
   <a href="https://docs.mizbancloud.com">Documentation</a> •
-  <a href="https://panel.mizbancloud.com">Dashboard</a>
+  <a href="https://panel.mizbancloud.com">Panel</a>
 </p>

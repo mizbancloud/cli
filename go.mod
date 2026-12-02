@@ -1,8 +1,11 @@
 module github.com/mizbancloud/cli
 
-go 1.21
+go 1.27
+
+toolchain go1.27.4
 
 require (
+	github.com/mattn/go-isatty v0.0.20
 	github.com/spf13/cobra v1.8.0
 	golang.org/x/term v0.16.0
 	gopkg.in/yaml.v3 v3.0.1

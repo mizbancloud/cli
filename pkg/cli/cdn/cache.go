@@ -7,6 +7,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mizbancloud/cli/pkg/api"
+	"github.com/mizbancloud/cli/pkg/confirm"
+	"github.com/mizbancloud/cli/pkg/output"
 	"github.com/mizbancloud/cli/pkg/types"
 )
 
@@ -45,7 +47,6 @@ func NewCacheCmd() *cobra.Command {
 
 func newCacheStatusCmd() *cobra.Command {
 	var domainID int
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "status",
@@ -57,9 +58,8 @@ func newCacheStatusCmd() *cobra.Command {
 				return err
 			}
 
-			if jsonOutput {
-				fmt.Println(string(resp.Data))
-				return nil
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var settings CacheSettings
@@ -90,7 +90,6 @@ func newCacheStatusCmd() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -109,15 +108,14 @@ func newCacheModeCmd() *cobra.Command {
   - no-cache:   Disable caching`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cache/edge/change-mode", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cache/edge/change-mode", domainID), map[string]interface{}{
 				"mode": mode,
 			})
 			if err != nil {
 				return err
 			}
 
-			fmt.Printf("Cache mode set to: %s\n", mode)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("Cache mode set to: %s", mode), resp.Data)
 		},
 	}
 
@@ -139,19 +137,18 @@ func newCacheAlwaysOnlineCmd() *cobra.Command {
 		Long:  "When enabled, serves cached content when origin is unavailable.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cache/edge/always-online", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cache/edge/always-online", domainID), map[string]interface{}{
 				"enabled": enabled,
 			})
 			if err != nil {
 				return err
 			}
 
+			msg := "Always online mode disabled"
 			if enabled {
-				fmt.Println("Always online mode enabled")
-			} else {
-				fmt.Println("Always online mode disabled")
+				msg = "Always online mode enabled"
 			}
-			return nil
+			return output.Done(cmd, msg, resp.Data)
 		},
 	}
 
@@ -172,19 +169,18 @@ func newCacheCookiesCmd() *cobra.Command {
 		Long:  "When enabled, caches content even when cookies are present.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cache/edge/cache-cookies", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cache/edge/cache-cookies", domainID), map[string]interface{}{
 				"enabled": enabled,
 			})
 			if err != nil {
 				return err
 			}
 
+			msg := "Cookie caching disabled"
 			if enabled {
-				fmt.Println("Cookie caching enabled")
-			} else {
-				fmt.Println("Cookie caching disabled")
+				msg = "Cookie caching enabled"
 			}
-			return nil
+			return output.Done(cmd, msg, resp.Data)
 		},
 	}
 
@@ -203,32 +199,33 @@ func newCachePurgeCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "purge",
 		Short: "Purge cached content",
+		Long:  "Purge specific URLs (--url) or the whole cache of a domain (--all, asks for confirmation).",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client := api.NewClient()
-
 			body := map[string]interface{}{
 				"domain_id": domainID,
 			}
 
 			if all {
+				if err := confirm.Destructive(cmd, fmt.Sprintf("purge ALL cached content of domain %d (the origin will receive the full traffic)", domainID), fmt.Sprint(domainID)); err != nil {
+					return err
+				}
 				body["purge_all"] = true
-			} else if len(urls) > 0 {
-				body["urls"] = urls
 			} else {
-				return fmt.Errorf("specify --all or --url")
+				body["urls"] = urls
 			}
 
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cache/edge/purge-cache", domainID), body)
+			client := api.NewClient()
+
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cache/edge/purge-cache", domainID), body)
 			if err != nil {
 				return err
 			}
 
+			msg := fmt.Sprintf("Purged %d URL(s) successfully", len(urls))
 			if all {
-				fmt.Println("All cache purged successfully")
-			} else {
-				fmt.Printf("Purged %d URL(s) successfully\n", len(urls))
+				msg = "All cache purged successfully"
 			}
-			return nil
+			return output.Done(cmd, msg, resp.Data)
 		},
 	}
 
@@ -237,6 +234,9 @@ func newCachePurgeCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&all, "all", false, "Purge all cache")
 
 	cmd.MarkFlagRequired("domain")
+	cmd.MarkFlagsOneRequired("all", "url")
+	cmd.MarkFlagsMutuallyExclusive("all", "url")
+	confirm.AddFlags(cmd)
 
 	return cmd
 }
@@ -265,7 +265,7 @@ func newCacheTTLCmd() *cobra.Command {
 		Short: "Set cache TTL",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cache/edge/change-ttl", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cache/edge/change-ttl", domainID), map[string]interface{}{
 				"mode": mode,
 				"ttl":  ttl,
 			})
@@ -273,8 +273,7 @@ func newCacheTTLCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Printf("Cache TTL set to %d seconds (mode: %s)\n", ttl, mode)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("Cache TTL set to %d seconds (mode: %s)", ttl, mode), resp.Data)
 		},
 	}
 
@@ -296,7 +295,7 @@ func newCacheBrowserCmd() *cobra.Command {
 		Short: "Set browser cache TTL",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cache/browser/change-mode", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cache/browser/change-mode", domainID), map[string]interface{}{
 				"mode": mode,
 				"ttl":  ttl,
 			})
@@ -304,8 +303,7 @@ func newCacheBrowserCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Printf("Browser cache set (mode: %s, TTL: %d)\n", mode, ttl)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("Browser cache set (mode: %s, TTL: %d)", mode, ttl), resp.Data)
 		},
 	}
 
@@ -327,7 +325,7 @@ func newCacheMinifyCmd() *cobra.Command {
 		Short: "Configure minification",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/acceleration/assets/minify", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/acceleration/assets/minify", domainID), map[string]interface{}{
 				"html": html,
 				"css":  css,
 				"js":   js,
@@ -336,8 +334,7 @@ func newCacheMinifyCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Println("Minification settings updated")
-			return nil
+			return output.Done(cmd, "Minification settings updated", resp.Data)
 		},
 	}
 
@@ -359,15 +356,14 @@ func newCacheErrorsTTLCmd() *cobra.Command {
 		Short: "Set error responses cache TTL",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cache/errors/cache-ttl", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cache/errors/cache-ttl", domainID), map[string]interface{}{
 				"ttl": ttl,
 			})
 			if err != nil {
 				return err
 			}
 
-			fmt.Printf("Error responses cache TTL set to %d seconds\n", ttl)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("Error responses cache TTL set to %d seconds", ttl), resp.Data)
 		},
 	}
 
@@ -399,19 +395,18 @@ func newCacheImageWebpCmd() *cobra.Command {
 		Short: "Enable/disable WebP conversion",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/acceleration/images/optimize", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/acceleration/images/optimize", domainID), map[string]interface{}{
 				"webp": enabled,
 			})
 			if err != nil {
 				return err
 			}
 
+			msg := "WebP conversion disabled"
 			if enabled {
-				fmt.Println("WebP conversion enabled")
-			} else {
-				fmt.Println("WebP conversion disabled")
+				msg = "WebP conversion enabled"
 			}
-			return nil
+			return output.Done(cmd, msg, resp.Data)
 		},
 	}
 
@@ -431,19 +426,18 @@ func newCacheImageResizeCmd() *cobra.Command {
 		Short: "Enable/disable image resizing",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/acceleration/images/resize", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/acceleration/images/resize", domainID), map[string]interface{}{
 				"enabled": enabled,
 			})
 			if err != nil {
 				return err
 			}
 
+			msg := "Image resizing disabled"
 			if enabled {
-				fmt.Println("Image resizing enabled")
-			} else {
-				fmt.Println("Image resizing disabled")
+				msg = "Image resizing enabled"
 			}
-			return nil
+			return output.Done(cmd, msg, resp.Data)
 		},
 	}
 
@@ -463,19 +457,18 @@ func newCacheDeveloperModeCmd() *cobra.Command {
 		Short: "Enable/disable developer mode",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cache/edge/developer-mode", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cache/edge/developer-mode", domainID), map[string]interface{}{
 				"enabled": enabled,
 			})
 			if err != nil {
 				return err
 			}
 
+			msg := "Developer mode disabled"
 			if enabled {
-				fmt.Println("Developer mode enabled (cache bypassed)")
-			} else {
-				fmt.Println("Developer mode disabled")
+				msg = "Developer mode enabled (cache bypassed)"
 			}
-			return nil
+			return output.Done(cmd, msg, resp.Data)
 		},
 	}
 

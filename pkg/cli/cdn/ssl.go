@@ -8,27 +8,29 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mizbancloud/cli/pkg/api"
+	"github.com/mizbancloud/cli/pkg/confirm"
+	"github.com/mizbancloud/cli/pkg/output"
 )
 
 type SSLCertificate struct {
-	ID        int    `json:"id"`
-	Type      string `json:"type"`
-	Status    string `json:"status"`
-	ExpiresAt string `json:"expires_at"`
+	ID        int      `json:"id"`
+	Type      string   `json:"type"`
+	Status    string   `json:"status"`
+	ExpiresAt string   `json:"expires_at"`
 	Domains   []string `json:"domains"`
-	CreatedAt string `json:"created_at"`
+	CreatedAt string   `json:"created_at"`
 }
 
 type SSLConfigs struct {
-	TLSVersion       string `json:"tls_version"`
-	HTTPSRedirect    bool   `json:"https_redirect"`
-	HSTSEnabled      bool   `json:"hsts_enabled"`
-	HSTSMaxAge       int    `json:"hsts_max_age"`
-	HSTSSubdomains   bool   `json:"hsts_include_subdomains"`
-	HSTSPreload      bool   `json:"hsts_preload"`
-	BackendProtocol  string `json:"backend_protocol"`
-	HTTP3Enabled     bool   `json:"h3_enabled"`
-	CSPOverride      bool   `json:"csp_override"`
+	TLSVersion      string `json:"tls_version"`
+	HTTPSRedirect   bool   `json:"https_redirect"`
+	HSTSEnabled     bool   `json:"hsts_enabled"`
+	HSTSMaxAge      int    `json:"hsts_max_age"`
+	HSTSSubdomains  bool   `json:"hsts_include_subdomains"`
+	HSTSPreload     bool   `json:"hsts_preload"`
+	BackendProtocol string `json:"backend_protocol"`
+	HTTP3Enabled    bool   `json:"h3_enabled"`
+	CSPOverride     bool   `json:"csp_override"`
 }
 
 func NewSSLCmd() *cobra.Command {
@@ -56,7 +58,6 @@ func NewSSLCmd() *cobra.Command {
 
 func newSSLInfoCmd() *cobra.Command {
 	var domainID int
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "info",
@@ -68,18 +69,17 @@ func newSSLInfoCmd() *cobra.Command {
 				return err
 			}
 
-			if jsonOutput {
-				fmt.Println(string(resp.Data))
-				return nil
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var info struct {
-				HasSSL      bool   `json:"has_ssl"`
-				Issuer      string `json:"issuer"`
-				ValidFrom   string `json:"valid_from"`
-				ValidTo     string `json:"valid_to"`
+				HasSSL      bool     `json:"has_ssl"`
+				Issuer      string   `json:"issuer"`
+				ValidFrom   string   `json:"valid_from"`
+				ValidTo     string   `json:"valid_to"`
 				Domains     []string `json:"domains"`
-				Fingerprint string `json:"fingerprint"`
+				Fingerprint string   `json:"fingerprint"`
 			}
 			if err := json.Unmarshal(resp.Data, &info); err != nil {
 				fmt.Println(string(resp.Data))
@@ -104,7 +104,6 @@ func newSSLInfoCmd() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -119,13 +118,12 @@ func newSSLAttachDefaultCmd() *cobra.Command {
 		Long:  "Attach the default MizbanCloud shared SSL certificate to your domain.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/attach-default", domainID), nil)
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/attach-default", domainID), nil)
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Default SSL certificate attached successfully")
-			return nil
+			return output.Done(cmd, "Default SSL certificate attached successfully", resp.Data)
 		},
 	}
 
@@ -142,26 +140,30 @@ func newSSLDetachDefaultCmd() *cobra.Command {
 		Use:   "detach-default",
 		Short: "Detach default MizbanCloud SSL certificate",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := confirm.Destructive(cmd, fmt.Sprintf("detach the default SSL certificate from domain %d (HTTPS may stop working)", domainID), fmt.Sprint(domainID)); err != nil {
+				return err
+			}
+
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/detach-default", domainID), nil)
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/detach-default", domainID), nil)
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Default SSL certificate detached successfully")
-			return nil
+			return output.Done(cmd, "Default SSL certificate detached successfully", resp.Data)
 		},
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
 	cmd.MarkFlagRequired("domain")
 
+	confirm.AddFlags(cmd)
+
 	return cmd
 }
 
 func newSSLStatusCmd() *cobra.Command {
 	var domainID int
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "status",
@@ -173,9 +175,8 @@ func newSSLStatusCmd() *cobra.Command {
 				return err
 			}
 
-			if jsonOutput {
-				fmt.Println(string(resp.Data))
-				return nil
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var configs SSLConfigs
@@ -203,7 +204,6 @@ func newSSLStatusCmd() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -218,7 +218,7 @@ func newSSLAttachCmd() *cobra.Command {
 		Short: "Attach SSL certificate to DNS records",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/attach", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/attach", domainID), map[string]interface{}{
 				"certificate_id": certID,
 				"record_ids":     recordIDs,
 			})
@@ -226,8 +226,7 @@ func newSSLAttachCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Println("SSL certificate attached successfully")
-			return nil
+			return output.Done(cmd, "SSL certificate attached successfully", resp.Data)
 		},
 	}
 
@@ -249,16 +248,19 @@ func newSSLDetachCmd() *cobra.Command {
 		Use:   "detach",
 		Short: "Detach SSL certificate from DNS records",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := confirm.Destructive(cmd, fmt.Sprintf("detach the SSL certificate from DNS records %v of domain %d (HTTPS stops working for them)", recordIDs, domainID), fmt.Sprint(domainID)); err != nil {
+				return err
+			}
+
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/detach", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/detach", domainID), map[string]interface{}{
 				"record_ids": recordIDs,
 			})
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("SSL certificate detached successfully")
-			return nil
+			return output.Done(cmd, "SSL certificate detached successfully", resp.Data)
 		},
 	}
 
@@ -267,12 +269,13 @@ func newSSLDetachCmd() *cobra.Command {
 	cmd.MarkFlagRequired("domain")
 	cmd.MarkFlagRequired("records")
 
+	confirm.AddFlags(cmd)
+
 	return cmd
 }
 
 func newSSLListCmd() *cobra.Command {
 	var domainID int
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -284,15 +287,13 @@ func newSSLListCmd() *cobra.Command {
 				return err
 			}
 
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
+			}
+
 			var certs []SSLCertificate
 			if err := json.Unmarshal(resp.Data, &certs); err != nil {
 				return fmt.Errorf("failed to parse certificates: %w", err)
-			}
-
-			if jsonOutput {
-				output, _ := json.MarshalIndent(certs, "", "  ")
-				fmt.Println(string(output))
-				return nil
 			}
 
 			if len(certs) == 0 {
@@ -313,7 +314,6 @@ func newSSLListCmd() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -327,14 +327,12 @@ func newSSLRequestFreeCmd() *cobra.Command {
 		Short: "Request free Let's Encrypt SSL certificate",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/ssl/free", domainID), nil)
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/ssl/free", domainID), nil)
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("SSL certificate request submitted successfully!")
-			fmt.Println("The certificate will be issued within a few minutes.")
-			return nil
+			return output.Done(cmd, "SSL certificate request submitted; the certificate will be issued within a few minutes", resp.Data)
 		},
 	}
 
@@ -362,13 +360,12 @@ func newSSLAddCustomCmd() *cobra.Command {
 				body["chain"] = chain
 			}
 
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/ssl/add", domainID), body)
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/ssl/add", domainID), body)
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Custom SSL certificate added successfully!")
-			return nil
+			return output.Done(cmd, "Custom SSL certificate added successfully!", resp.Data)
 		},
 	}
 
@@ -392,19 +389,24 @@ func newSSLDeleteCmd() *cobra.Command {
 		Short: "Delete SSL certificate",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := confirm.Destructive(cmd, fmt.Sprintf("delete SSL certificate %s of domain %d", args[0], domainID), args[0]); err != nil {
+				return err
+			}
+
 			client := api.NewClient()
-			_, err := client.Delete(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/ssl/%s", domainID, args[0]))
+			resp, err := client.Delete(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/ssl/%s", domainID, args[0]))
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("SSL certificate deleted successfully")
-			return nil
+			return output.Done(cmd, "SSL certificate deleted successfully", resp.Data)
 		},
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
 	cmd.MarkFlagRequired("domain")
+
+	confirm.AddFlags(cmd)
 
 	return cmd
 }
@@ -434,15 +436,14 @@ func newSSLTLSVersionCmd() *cobra.Command {
 		Short: "Set minimum TLS version",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/ssl/tls-version", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/ssl/tls-version", domainID), map[string]interface{}{
 				"min_version": minVersion,
 			})
 			if err != nil {
 				return err
 			}
 
-			fmt.Printf("Minimum TLS version set to %s\n", minVersion)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("Minimum TLS version set to %s", minVersion), resp.Data)
 		},
 	}
 
@@ -465,7 +466,7 @@ func newSSLHSTSCmd() *cobra.Command {
 		Short: "Configure HSTS settings",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/hsts", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/hsts", domainID), map[string]interface{}{
 				"enabled":            enabled,
 				"max_age":            maxAge,
 				"include_subdomains": includeSubdomains,
@@ -475,12 +476,11 @@ func newSSLHSTSCmd() *cobra.Command {
 				return err
 			}
 
+			msg := "HSTS disabled successfully"
 			if enabled {
-				fmt.Println("HSTS enabled successfully")
-			} else {
-				fmt.Println("HSTS disabled successfully")
+				msg = "HSTS enabled successfully"
 			}
-			return nil
+			return output.Done(cmd, msg, resp.Data)
 		},
 	}
 
@@ -504,19 +504,18 @@ func newSSLRedirectCmd() *cobra.Command {
 		Short: "Enable/disable HTTPS redirect",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/redirect", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/redirect", domainID), map[string]interface{}{
 				"enabled": enabled,
 			})
 			if err != nil {
 				return err
 			}
 
+			msg := "HTTPS redirect disabled"
 			if enabled {
-				fmt.Println("HTTPS redirect enabled")
-			} else {
-				fmt.Println("HTTPS redirect disabled")
+				msg = "HTTPS redirect enabled"
 			}
-			return nil
+			return output.Done(cmd, msg, resp.Data)
 		},
 	}
 
@@ -541,15 +540,14 @@ func newSSLBackendProtocolCmd() *cobra.Command {
   - auto:  Auto-detect based on DNS record settings`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/backend-protocol", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/backend-protocol", domainID), map[string]interface{}{
 				"protocol": protocol,
 			})
 			if err != nil {
 				return err
 			}
 
-			fmt.Printf("Backend protocol set to: %s\n", protocol)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("Backend protocol set to: %s", protocol), resp.Data)
 		},
 	}
 
@@ -569,19 +567,18 @@ func newSSLH3Cmd() *cobra.Command {
 		Short: "Enable/disable HTTP/3 (QUIC)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/h3", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/h3", domainID), map[string]interface{}{
 				"enabled": enabled,
 			})
 			if err != nil {
 				return err
 			}
 
+			msg := "HTTP/3 (QUIC) disabled"
 			if enabled {
-				fmt.Println("HTTP/3 (QUIC) enabled")
-			} else {
-				fmt.Println("HTTP/3 (QUIC) disabled")
+				msg = "HTTP/3 (QUIC) enabled"
 			}
-			return nil
+			return output.Done(cmd, msg, resp.Data)
 		},
 	}
 
@@ -602,19 +599,18 @@ func newSSLCSPOverrideCmd() *cobra.Command {
 		Long:  "When enabled, CDN will modify CSP headers to allow CDN resources.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/csp-override", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/https/csp-override", domainID), map[string]interface{}{
 				"enabled": enabled,
 			})
 			if err != nil {
 				return err
 			}
 
+			msg := "CSP override disabled"
 			if enabled {
-				fmt.Println("CSP override enabled")
-			} else {
-				fmt.Println("CSP override disabled")
+				msg = "CSP override enabled"
 			}
-			return nil
+			return output.Done(cmd, msg, resp.Data)
 		},
 	}
 

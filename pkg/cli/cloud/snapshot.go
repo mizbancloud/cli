@@ -8,6 +8,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mizbancloud/cli/pkg/api"
+	"github.com/mizbancloud/cli/pkg/confirm"
+	"github.com/mizbancloud/cli/pkg/output"
 )
 
 type Snapshot struct {
@@ -36,8 +38,6 @@ func NewSnapshotCmd() *cobra.Command {
 }
 
 func newSnapshotListCmd() *cobra.Command {
-	var jsonOutput bool
-
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List all snapshots",
@@ -48,15 +48,13 @@ func newSnapshotListCmd() *cobra.Command {
 				return err
 			}
 
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
+			}
+
 			var snapshots []Snapshot
 			if err := json.Unmarshal(resp.Data, &snapshots); err != nil {
 				return fmt.Errorf("failed to parse snapshots: %w", err)
-			}
-
-			if jsonOutput {
-				output, _ := json.MarshalIndent(snapshots, "", "  ")
-				fmt.Println(string(output))
-				return nil
 			}
 
 			if len(snapshots) == 0 {
@@ -73,8 +71,6 @@ func newSnapshotListCmd() *cobra.Command {
 			return nil
 		},
 	}
-
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 
 	return cmd
 }
@@ -97,6 +93,9 @@ func newSnapshotCreateCmd() *cobra.Command {
 			resp, err := client.Post("/v1/cloud/snapshots", body)
 			if err != nil {
 				return err
+			}
+			if output.IsJSON(cmd) {
+				return output.Done(cmd, "Snapshot created", resp.Data)
 			}
 
 			var snapshot Snapshot
@@ -122,8 +121,6 @@ func newSnapshotCreateCmd() *cobra.Command {
 }
 
 func newSnapshotGetCmd() *cobra.Command {
-	var jsonOutput bool
-
 	cmd := &cobra.Command{
 		Use:   "get [snapshot-id]",
 		Short: "Get snapshot details",
@@ -135,15 +132,13 @@ func newSnapshotGetCmd() *cobra.Command {
 				return err
 			}
 
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
+			}
+
 			var snapshot Snapshot
 			if err := json.Unmarshal(resp.Data, &snapshot); err != nil {
 				return fmt.Errorf("failed to parse snapshot: %w", err)
-			}
-
-			if jsonOutput {
-				output, _ := json.MarshalIndent(snapshot, "", "  ")
-				fmt.Println(string(output))
-				return nil
 			}
 
 			fmt.Printf("ID:        %d\n", snapshot.ID)
@@ -157,41 +152,30 @@ func newSnapshotGetCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
-
 	return cmd
 }
 
 func newSnapshotDeleteCmd() *cobra.Command {
-	var force bool
-
 	cmd := &cobra.Command{
 		Use:   "delete [snapshot-id]",
 		Short: "Delete a snapshot",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !force {
-				fmt.Printf("Are you sure you want to delete snapshot %s? (yes/no): ", args[0])
-				var confirm string
-				fmt.Scanln(&confirm)
-				if confirm != "yes" {
-					fmt.Println("Aborted")
-					return nil
-				}
+			if err := confirm.Destructive(cmd, "permanently delete snapshot "+args[0], args[0]); err != nil {
+				return err
 			}
 
 			client := api.NewClient()
-			_, err := client.Delete("/v1/cloud/snapshots/" + args[0])
+			resp, err := client.Delete("/v1/cloud/snapshots/" + args[0])
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Snapshot deleted successfully")
-			return nil
+			return output.Done(cmd, "Snapshot deleted successfully", resp.Data)
 		},
 	}
 
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip confirmation")
+	confirm.AddFlags(cmd)
 
 	return cmd
 }

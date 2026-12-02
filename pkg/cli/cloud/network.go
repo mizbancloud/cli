@@ -8,6 +8,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mizbancloud/cli/pkg/api"
+	"github.com/mizbancloud/cli/pkg/confirm"
+	"github.com/mizbancloud/cli/pkg/output"
 )
 
 type PrivateNetwork struct {
@@ -37,8 +39,6 @@ func NewNetworkCmd() *cobra.Command {
 }
 
 func newNetworkListCmd() *cobra.Command {
-	var jsonOutput bool
-
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List all private networks",
@@ -49,15 +49,13 @@ func newNetworkListCmd() *cobra.Command {
 				return err
 			}
 
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
+			}
+
 			var networks []PrivateNetwork
 			if err := json.Unmarshal(resp.Data, &networks); err != nil {
 				return fmt.Errorf("failed to parse networks: %w", err)
-			}
-
-			if jsonOutput {
-				output, _ := json.MarshalIndent(networks, "", "  ")
-				fmt.Println(string(output))
-				return nil
 			}
 
 			if len(networks) == 0 {
@@ -74,8 +72,6 @@ func newNetworkListCmd() *cobra.Command {
 			return nil
 		},
 	}
-
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 
 	return cmd
 }
@@ -99,6 +95,9 @@ func newNetworkCreateCmd() *cobra.Command {
 			resp, err := client.Post("/v1/cloud/private-networks", body)
 			if err != nil {
 				return err
+			}
+			if output.IsJSON(cmd) {
+				return output.Done(cmd, "Private network created", resp.Data)
 			}
 
 			var network PrivateNetwork
@@ -126,35 +125,26 @@ func newNetworkCreateCmd() *cobra.Command {
 }
 
 func newNetworkDeleteCmd() *cobra.Command {
-	var force bool
-
 	cmd := &cobra.Command{
 		Use:   "delete [network-id]",
 		Short: "Delete a private network",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !force {
-				fmt.Printf("Are you sure you want to delete network %s? (yes/no): ", args[0])
-				var confirm string
-				fmt.Scanln(&confirm)
-				if confirm != "yes" {
-					fmt.Println("Aborted")
-					return nil
-				}
+			if err := confirm.Destructive(cmd, "delete private network "+args[0], args[0]); err != nil {
+				return err
 			}
 
 			client := api.NewClient()
-			_, err := client.Delete("/v1/cloud/private-networks/" + args[0])
+			resp, err := client.Delete("/v1/cloud/private-networks/" + args[0])
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Private network deleted successfully")
-			return nil
+			return output.Done(cmd, "Private network deleted successfully", resp.Data)
 		},
 	}
 
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip confirmation")
+	confirm.AddFlags(cmd)
 
 	return cmd
 }
@@ -178,13 +168,12 @@ func newNetworkAttachCmd() *cobra.Command {
 				body["ip"] = ip
 			}
 
-			_, err := client.Post("/v1/cloud/private-networks/attach", body)
+			resp, err := client.Post("/v1/cloud/private-networks/attach", body)
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Server attached to network successfully")
-			return nil
+			return output.Done(cmd, "Server attached to network successfully", resp.Data)
 		},
 	}
 
@@ -204,8 +193,12 @@ func newNetworkDetachCmd() *cobra.Command {
 		Short: "Detach server from private network",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := confirm.Destructive(cmd, fmt.Sprintf("detach server %d from private network %s", serverID, args[0]), args[0]); err != nil {
+				return err
+			}
+
 			client := api.NewClient()
-			_, err := client.Post("/v1/cloud/private-networks/detach", map[string]interface{}{
+			resp, err := client.Post("/v1/cloud/private-networks/detach", map[string]interface{}{
 				"network_id": args[0],
 				"server_id":  serverID,
 			})
@@ -213,13 +206,14 @@ func newNetworkDetachCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Println("Server detached from network successfully")
-			return nil
+			return output.Done(cmd, "Server detached from network successfully", resp.Data)
 		},
 	}
 
 	cmd.Flags().IntVar(&serverID, "server", 0, "Server ID")
 	cmd.MarkFlagRequired("server")
+
+	confirm.AddFlags(cmd)
 
 	return cmd
 }

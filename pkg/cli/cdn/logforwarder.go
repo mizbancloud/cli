@@ -8,16 +8,18 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mizbancloud/cli/pkg/api"
+	"github.com/mizbancloud/cli/pkg/confirm"
+	"github.com/mizbancloud/cli/pkg/output"
 	"github.com/mizbancloud/cli/pkg/types"
 )
 
 type LogForwarder struct {
-	ID          int               `json:"id"`
-	Name        string            `json:"name"`
-	Type        string            `json:"type"`
-	Endpoint    string            `json:"endpoint"`
-	Enabled     types.NumericBool `json:"enabled"`
-	CreatedAt   string            `json:"created_at"`
+	ID        int               `json:"id"`
+	Name      string            `json:"name"`
+	Type      string            `json:"type"`
+	Endpoint  string            `json:"endpoint"`
+	Enabled   types.NumericBool `json:"enabled"`
+	CreatedAt string            `json:"created_at"`
 }
 
 func NewLogForwarderCmd() *cobra.Command {
@@ -38,7 +40,6 @@ func NewLogForwarderCmd() *cobra.Command {
 
 func newLogForwarderListCmd() *cobra.Command {
 	var domainID int
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -50,9 +51,8 @@ func newLogForwarderListCmd() *cobra.Command {
 				return err
 			}
 
-			if jsonOutput {
-				fmt.Println(string(resp.Data))
-				return nil
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var forwarders []LogForwarder
@@ -81,7 +81,6 @@ func newLogForwarderListCmd() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -121,6 +120,9 @@ func newLogForwarderAddCmd() *cobra.Command {
 			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/log-forwarders", domainID), body)
 			if err != nil {
 				return err
+			}
+			if output.IsJSON(cmd) {
+				return output.Done(cmd, "Log forwarder added", resp.Data)
 			}
 
 			var forwarder LogForwarder
@@ -171,13 +173,12 @@ func newLogForwarderUpdateCmd() *cobra.Command {
 			body["enabled"] = enabled
 
 			client := api.NewClient()
-			_, err := client.Put(fmt.Sprintf("/v1/cdn/ng/domains/%d/log-forwarders/%d", domainID, forwarderID), body)
+			resp, err := client.Put(fmt.Sprintf("/v1/cdn/ng/domains/%d/log-forwarders/%d", domainID, forwarderID), body)
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Log forwarder updated successfully")
-			return nil
+			return output.Done(cmd, "Log forwarder updated successfully", resp.Data)
 		},
 	}
 
@@ -194,36 +195,28 @@ func newLogForwarderUpdateCmd() *cobra.Command {
 
 func newLogForwarderDeleteCmd() *cobra.Command {
 	var domainID int
-	var force bool
 
 	cmd := &cobra.Command{
 		Use:   "delete [forwarder-id]",
 		Short: "Delete a log forwarder",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !force {
-				fmt.Printf("Are you sure you want to delete forwarder %s? (yes/no): ", args[0])
-				var confirm string
-				fmt.Scanln(&confirm)
-				if confirm != "yes" {
-					fmt.Println("Aborted")
-					return nil
-				}
+			if err := confirm.Destructive(cmd, fmt.Sprintf("delete log forwarder %s of domain %d", args[0], domainID), args[0]); err != nil {
+				return err
 			}
 
 			client := api.NewClient()
-			_, err := client.Delete(fmt.Sprintf("/v1/cdn/ng/domains/%d/log-forwarders/%s", domainID, args[0]))
+			resp, err := client.Delete(fmt.Sprintf("/v1/cdn/ng/domains/%d/log-forwarders/%s", domainID, args[0]))
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Log forwarder deleted successfully")
-			return nil
+			return output.Done(cmd, "Log forwarder deleted successfully", resp.Data)
 		},
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip confirmation")
+	confirm.AddFlags(cmd)
 	cmd.MarkFlagRequired("domain")
 
 	return cmd

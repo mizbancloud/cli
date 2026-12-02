@@ -7,6 +7,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mizbancloud/cli/pkg/api"
+	"github.com/mizbancloud/cli/pkg/confirm"
+	"github.com/mizbancloud/cli/pkg/output"
 )
 
 type CustomPages struct {
@@ -35,7 +37,6 @@ func NewCustomPagesCmd() *cobra.Command {
 
 func newCustomPagesGetCmd() *cobra.Command {
 	var domainID int
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "get",
@@ -47,9 +48,8 @@ func newCustomPagesGetCmd() *cobra.Command {
 				return err
 			}
 
-			if jsonOutput {
-				fmt.Println(string(resp.Data))
-				return nil
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var pages CustomPages
@@ -71,7 +71,6 @@ func newCustomPagesGetCmd() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -102,7 +101,7 @@ Supported error codes: 403, 404, 500, 502, 503, 504`,
 			}
 
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/custom-pages", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/custom-pages", domainID), map[string]interface{}{
 				"error_code": errorCode,
 				"content":    htmlContent,
 			})
@@ -110,8 +109,7 @@ Supported error codes: 403, 404, 500, 502, 503, 504`,
 				return err
 			}
 
-			fmt.Printf("Custom page for error %d set successfully\n", errorCode)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("Custom page for error %d set successfully", errorCode), resp.Data)
 		},
 	}
 
@@ -138,14 +136,17 @@ func newCustomPagesDeleteCmd() *cobra.Command {
 				return fmt.Errorf("invalid error code: %d", errorCode)
 			}
 
+			if err := confirm.Destructive(cmd, fmt.Sprintf("delete the custom %d error page of domain %d", errorCode, domainID), fmt.Sprint(errorCode)); err != nil {
+				return err
+			}
+
 			client := api.NewClient()
-			_, err := client.Delete(fmt.Sprintf("/v1/cdn/ng/domains/%d/custom-pages", domainID))
+			resp, err := client.Delete(fmt.Sprintf("/v1/cdn/ng/domains/%d/custom-pages", domainID))
 			if err != nil {
 				return err
 			}
 
-			fmt.Printf("Custom page for error %d deleted (restored to default)\n", errorCode)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("Custom page for error %d deleted (restored to default)", errorCode), resp.Data)
 		},
 	}
 
@@ -153,6 +154,8 @@ func newCustomPagesDeleteCmd() *cobra.Command {
 	cmd.Flags().IntVar(&errorCode, "code", 0, "Error code")
 	cmd.MarkFlagRequired("domain")
 	cmd.MarkFlagRequired("code")
+
+	confirm.AddFlags(cmd)
 
 	return cmd
 }

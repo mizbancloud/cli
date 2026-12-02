@@ -8,6 +8,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mizbancloud/cli/pkg/api"
+	"github.com/mizbancloud/cli/pkg/confirm"
+	"github.com/mizbancloud/cli/pkg/output"
 )
 
 type Profile struct {
@@ -34,8 +36,6 @@ func NewProfileCmd() *cobra.Command {
 }
 
 func newProfileShowCmd() *cobra.Command {
-	var jsonOutput bool
-
 	cmd := &cobra.Command{
 		Use:   "show",
 		Short: "Show profile information",
@@ -46,15 +46,13 @@ func newProfileShowCmd() *cobra.Command {
 				return err
 			}
 
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
+			}
+
 			var profile Profile
 			if err := json.Unmarshal(resp.Data, &profile); err != nil {
 				return fmt.Errorf("failed to parse profile: %w", err)
-			}
-
-			if jsonOutput {
-				output, _ := json.MarshalIndent(profile, "", "  ")
-				fmt.Println(string(output))
-				return nil
 			}
 
 			fmt.Printf("Name:        %s\n", profile.Name)
@@ -65,8 +63,6 @@ func newProfileShowCmd() *cobra.Command {
 			return nil
 		},
 	}
-
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 
 	return cmd
 }
@@ -92,13 +88,12 @@ func newProfileUpdateCmd() *cobra.Command {
 				return fmt.Errorf("no fields to update")
 			}
 
-			_, err := client.Put("/v1/auth/profile", body)
+			resp, err := client.Put("/v1/auth/profile", body)
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Profile updated successfully")
-			return nil
+			return output.Done(cmd, "Profile updated successfully", resp.Data)
 		},
 	}
 
@@ -125,6 +120,8 @@ func newAPIKeyListCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
 		Short: "List API keys",
+		Long:  "List API keys. Token values are masked; a token is only shown once, when it is created.",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
 			resp, err := client.Get("/v1/auth/api-token")
@@ -132,30 +129,49 @@ func newAPIKeyListCmd() *cobra.Command {
 				return err
 			}
 
-			var keys []struct {
-				ID        int    `json:"id"`
-				Name      string `json:"name"`
-				Token     string `json:"token"`
-				CreatedAt string `json:"created_at"`
-			}
+			var keys []map[string]any
 			if err := json.Unmarshal(resp.Data, &keys); err != nil {
 				return fmt.Errorf("failed to parse keys: %w", err)
 			}
-
-			if len(keys) == 0 {
-				fmt.Println("No API keys found")
-				return nil
-			}
-
-			fmt.Printf("%-5s %-20s %-40s %-20s\n", "ID", "NAME", "TOKEN", "CREATED")
-			fmt.Println(strings.Repeat("-", 90))
 			for _, key := range keys {
-				fmt.Printf("%-5d %-20s %-40s %-20s\n", key.ID, key.Name, key.Token[:20]+"...", key.CreatedAt)
+				for _, field := range []string{"token", "plain_text_token", "plainTextToken", "access_token"} {
+					if v, ok := key[field].(string); ok {
+						key[field] = maskToken(v)
+					}
+				}
 			}
 
-			return nil
+			return output.Print(cmd, keys, func() error {
+				if len(keys) == 0 {
+					fmt.Println("No API keys found")
+					return nil
+				}
+
+				fmt.Printf("%-6s %-24s %-16s %-20s\n", "ID", "NAME", "TOKEN", "CREATED")
+				fmt.Println(strings.Repeat("-", 70))
+				for _, key := range keys {
+					fmt.Printf("%-6v %-24v %-16v %-20v\n", fieldOr(key, "id"), fieldOr(key, "name"), fieldOr(key, "token"), fieldOr(key, "created_at"))
+				}
+				return nil
+			})
 		},
 	}
+}
+
+// maskToken keeps only a short prefix of a token so keys can be told apart.
+func maskToken(t string) string {
+	r := []rune(t)
+	if len(r) <= 8 {
+		return "****"
+	}
+	return string(r[:4]) + "****"
+}
+
+func fieldOr(m map[string]any, key string) any {
+	if v, ok := m[key]; ok && v != nil {
+		return v
+	}
+	return "-"
 }
 
 func newAPIKeyCreateCmd() *cobra.Command {
@@ -164,6 +180,8 @@ func newAPIKeyCreateCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "create",
 		Short: "Create new API key",
+		Long:  "Create an API key. The token is printed once on stdout; store it securely.",
+		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if name == "" {
 				return fmt.Errorf("name is required")
@@ -182,10 +200,11 @@ func newAPIKeyCreateCmd() *cobra.Command {
 				return fmt.Errorf("failed to parse response: %w", err)
 			}
 
-			fmt.Printf("API key created successfully!\nToken: %s\n", key.Token)
-			fmt.Println("\nWarning: Save this token now. You won't be able to see it again!")
-
-			return nil
+			output.Warnf(cmd, "save this token now; it will not be shown again")
+			return output.DoneWith(cmd, "API key created", resp.Data, func() error {
+				fmt.Printf("API key created successfully!\nToken: %s\n", key.Token)
+				return nil
+			})
 		},
 	}
 
@@ -196,19 +215,24 @@ func newAPIKeyCreateCmd() *cobra.Command {
 }
 
 func newAPIKeyDeleteCmd() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "delete [key-id]",
-		Short: "Delete an API key",
+		Short: "Delete (revoke) an API key",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := confirm.Destructive(cmd, "revoke API key "+args[0]+" (anything using it stops working)", args[0]); err != nil {
+				return err
+			}
+
 			client := api.NewClient()
-			_, err := client.Delete("/v1/auth/api-token/" + args[0])
+			resp, err := client.Delete("/v1/auth/api-token/" + args[0])
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("API key deleted successfully")
-			return nil
+			return output.Done(cmd, "API key deleted successfully", resp.Data)
 		},
 	}
+	confirm.AddFlags(cmd)
+	return cmd
 }

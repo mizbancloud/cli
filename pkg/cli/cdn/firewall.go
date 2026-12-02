@@ -8,13 +8,15 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mizbancloud/cli/pkg/api"
+	"github.com/mizbancloud/cli/pkg/confirm"
+	"github.com/mizbancloud/cli/pkg/output"
 )
 
 type FirewallRule struct {
-	ID      int    `json:"id"`
-	Type    string `json:"type"`
-	Value   string `json:"value"`
-	Action  string `json:"action"`
+	ID     int    `json:"id"`
+	Type   string `json:"type"`
+	Value  string `json:"value"`
+	Action string `json:"action"`
 }
 
 type FirewallConfigs struct {
@@ -41,7 +43,6 @@ func NewAccessRulesCmd() *cobra.Command {
 
 func newFirewallStatusCmd() *cobra.Command {
 	var domainID int
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "status",
@@ -53,9 +54,8 @@ func newFirewallStatusCmd() *cobra.Command {
 				return err
 			}
 
-			if jsonOutput {
-				fmt.Println(string(resp.Data))
-				return nil
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var configs FirewallConfigs
@@ -93,7 +93,6 @@ func newFirewallStatusCmd() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -113,7 +112,7 @@ func newFirewallAddIPCmd() *cobra.Command {
     - challenge: Show captcha challenge`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/firewall", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/firewall", domainID), map[string]interface{}{
 				"type":   "ip",
 				"ip":     ip,
 				"action": action,
@@ -122,8 +121,7 @@ func newFirewallAddIPCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Printf("IP rule added: %s -> %s\n", ip, action)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("IP rule added: %s -> %s", ip, action), resp.Data)
 		},
 	}
 
@@ -144,8 +142,12 @@ func newFirewallRemoveIPCmd() *cobra.Command {
 		Use:   "remove-ip",
 		Short: "Remove IP rule",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := confirm.Destructive(cmd, fmt.Sprintf("remove the access rule for IP %s on domain %d", ip, domainID), ip); err != nil {
+				return err
+			}
+
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/firewall", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/firewall", domainID), map[string]interface{}{
 				"type":   "ip",
 				"ip":     ip,
 				"action": "remove",
@@ -154,8 +156,7 @@ func newFirewallRemoveIPCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Printf("IP rule removed: %s\n", ip)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("IP rule removed: %s", ip), resp.Data)
 		},
 	}
 
@@ -163,6 +164,8 @@ func newFirewallRemoveIPCmd() *cobra.Command {
 	cmd.Flags().StringVar(&ip, "ip", "", "IP address")
 	cmd.MarkFlagRequired("domain")
 	cmd.MarkFlagRequired("ip")
+
+	confirm.AddFlags(cmd)
 
 	return cmd
 }
@@ -181,7 +184,7 @@ func newFirewallAddCountryCmd() *cobra.Command {
     - challenge: Show captcha challenge`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/firewall", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/firewall", domainID), map[string]interface{}{
 				"type":    "country",
 				"country": country,
 				"action":  action,
@@ -190,8 +193,7 @@ func newFirewallAddCountryCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Printf("Country rule added: %s -> %s\n", country, action)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("Country rule added: %s -> %s", country, action), resp.Data)
 		},
 	}
 
@@ -212,8 +214,12 @@ func newFirewallRemoveCountryCmd() *cobra.Command {
 		Use:   "remove-country",
 		Short: "Remove country rule",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := confirm.Destructive(cmd, fmt.Sprintf("remove the access rule for country %s on domain %d", country, domainID), country); err != nil {
+				return err
+			}
+
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/firewall", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/firewall", domainID), map[string]interface{}{
 				"type":    "country",
 				"country": country,
 				"action":  "remove",
@@ -222,8 +228,7 @@ func newFirewallRemoveCountryCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Printf("Country rule removed: %s\n", country)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("Country rule removed: %s", country), resp.Data)
 		},
 	}
 
@@ -231,6 +236,8 @@ func newFirewallRemoveCountryCmd() *cobra.Command {
 	cmd.Flags().StringVar(&country, "country", "", "Country code")
 	cmd.MarkFlagRequired("domain")
 	cmd.MarkFlagRequired("country")
+
+	confirm.AddFlags(cmd)
 
 	return cmd
 }

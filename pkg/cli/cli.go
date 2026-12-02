@@ -12,14 +12,21 @@ import (
 
 func NewRootCmd() *cobra.Command {
 	rootCmd := &cobra.Command{
-		Use:     "mizban",
-		Short:   "MizbanCloud CLI - Manage your cloud infrastructure",
-		Long:    "MizbanCloud CLI is a command-line tool for managing MizbanCloud services including Cloud (IaaS), CDN, and Support.",
-		Version: config.Version,
+		Use:   "mizban",
+		Short: "MizbanCloud CLI - Manage your cloud infrastructure",
+		Long: `MizbanCloud CLI is a command-line tool for managing MizbanCloud services including Cloud (IaaS), CDN, and Support.
+
+Authentication: set MIZBANCLOUD_API_TOKEN or run 'mizban login'.
+Scripting: use --output json (-o json) for machine-readable output on stdout.
+Destructive commands ask for confirmation; pass --yes when not running in a terminal.`,
+		Version:       config.VersionString(),
+		SilenceUsage:  true,
+		SilenceErrors: true,
 		Run: func(cmd *cobra.Command, args []string) {
 			cmd.Help()
 		},
 	}
+	setupRoot(rootCmd)
 
 	// Auth commands
 	rootCmd.AddCommand(auth.NewLoginCmd())

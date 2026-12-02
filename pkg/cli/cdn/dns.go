@@ -8,6 +8,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mizbancloud/cli/pkg/api"
+	"github.com/mizbancloud/cli/pkg/confirm"
+	"github.com/mizbancloud/cli/pkg/output"
 )
 
 type DNSRecord struct {
@@ -46,7 +48,6 @@ func NewDNSCmd() *cobra.Command {
 
 func newDNSListCmd() *cobra.Command {
 	var domainID int
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -58,15 +59,13 @@ func newDNSListCmd() *cobra.Command {
 				return err
 			}
 
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
+			}
+
 			var records []DNSRecord
 			if err := json.Unmarshal(resp.Data, &records); err != nil {
 				return fmt.Errorf("failed to parse records: %w", err)
-			}
-
-			if jsonOutput {
-				output, _ := json.MarshalIndent(records, "", "  ")
-				fmt.Println(string(output))
-				return nil
 			}
 
 			if len(records) == 0 {
@@ -98,7 +97,6 @@ func newDNSListCmd() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -106,7 +104,6 @@ func newDNSListCmd() *cobra.Command {
 
 func newDNSGetCmd() *cobra.Command {
 	var domainID int
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "get [record-id]",
@@ -119,9 +116,8 @@ func newDNSGetCmd() *cobra.Command {
 				return err
 			}
 
-			if jsonOutput {
-				fmt.Println(string(resp.Data))
-				return nil
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var record DNSRecord
@@ -152,7 +148,6 @@ func newDNSGetCmd() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -160,7 +155,6 @@ func newDNSGetCmd() *cobra.Command {
 
 func newDNSProxiableCmd() *cobra.Command {
 	var domainID int
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "proxiable",
@@ -173,9 +167,8 @@ func newDNSProxiableCmd() *cobra.Command {
 				return err
 			}
 
-			if jsonOutput {
-				fmt.Println(string(resp.Data))
-				return nil
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var records []DNSRecord
@@ -204,7 +197,6 @@ func newDNSProxiableCmd() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -239,6 +231,9 @@ func newDNSAddCmd() *cobra.Command {
 			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/dns", domainID), body)
 			if err != nil {
 				return err
+			}
+			if output.IsJSON(cmd) {
+				return output.Done(cmd, "DNS record added", resp.Data)
 			}
 
 			var record DNSRecord
@@ -301,13 +296,12 @@ func newDNSUpdateCmd() *cobra.Command {
 				body["port"] = port
 			}
 
-			_, err := client.Put(fmt.Sprintf("/v1/cdn/ng/domains/%d/dns/%d", domainID, recordID), body)
+			resp, err := client.Put(fmt.Sprintf("/v1/cdn/ng/domains/%d/dns/%d", domainID, recordID), body)
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("DNS record updated successfully")
-			return nil
+			return output.Done(cmd, "DNS record updated successfully", resp.Data)
 		},
 	}
 
@@ -336,19 +330,23 @@ func newDNSDeleteCmd() *cobra.Command {
 		Short: "Delete a DNS record",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := confirm.Destructive(cmd, fmt.Sprintf("delete DNS record %s of domain %d", args[0], domainID), args[0]); err != nil {
+				return err
+			}
+
 			client := api.NewClient()
-			_, err := client.Delete(fmt.Sprintf("/v1/cdn/ng/domains/%d/dns/%s", domainID, args[0]))
+			resp, err := client.Delete(fmt.Sprintf("/v1/cdn/ng/domains/%d/dns/%s", domainID, args[0]))
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("DNS record deleted successfully")
-			return nil
+			return output.Done(cmd, "DNS record deleted successfully", resp.Data)
 		},
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
 	cmd.MarkFlagRequired("domain")
+	confirm.AddFlags(cmd)
 
 	return cmd
 }
@@ -362,15 +360,14 @@ func newDNSImportCmd() *cobra.Command {
 		Short: "Import DNS zone file",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/dns/import", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/dns/import", domainID), map[string]interface{}{
 				"zone": zone,
 			})
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("DNS zone imported successfully")
-			return nil
+			return output.Done(cmd, "DNS zone imported successfully", resp.Data)
 		},
 	}
 
@@ -394,6 +391,9 @@ func newDNSExportCmd() *cobra.Command {
 			resp, err := client.Get(fmt.Sprintf("/v1/cdn/ng/domains/%d/dns/export", domainID))
 			if err != nil {
 				return err
+			}
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var result struct {
@@ -426,6 +426,9 @@ func newDNSFetchRecordsCmd() *cobra.Command {
 			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/dns/fetch-records", domainID), nil)
 			if err != nil {
 				return err
+			}
+			if output.IsJSON(cmd) {
+				return output.Done(cmd, "DNS records fetched", resp.Data)
 			}
 
 			var result struct {
@@ -473,7 +476,6 @@ func newDNSCustomNSCmd() *cobra.Command {
 
 func newDNSCustomNSGetCmd() *cobra.Command {
 	var domainID int
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "get",
@@ -485,9 +487,8 @@ func newDNSCustomNSGetCmd() *cobra.Command {
 				return err
 			}
 
-			if jsonOutput {
-				fmt.Println(string(resp.Data))
-				return nil
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var ns struct {
@@ -515,7 +516,6 @@ func newDNSCustomNSGetCmd() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -530,7 +530,7 @@ func newDNSCustomNSSetCmd() *cobra.Command {
 		Short: "Set custom nameservers",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/dns/custom-ns", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/dns/custom-ns", domainID), map[string]interface{}{
 				"ns1": ns1,
 				"ns2": ns2,
 			})
@@ -538,10 +538,12 @@ func newDNSCustomNSSetCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Println("Custom nameservers configured successfully")
-			fmt.Printf("NS1: %s\n", ns1)
-			fmt.Printf("NS2: %s\n", ns2)
-			return nil
+			return output.DoneWith(cmd, "Custom nameservers configured", resp.Data, func() error {
+				fmt.Println("Custom nameservers configured successfully")
+				fmt.Printf("NS1: %s\n", ns1)
+				fmt.Printf("NS2: %s\n", ns2)
+				return nil
+			})
 		},
 	}
 
@@ -562,19 +564,23 @@ func newDNSCustomNSDeleteCmd() *cobra.Command {
 		Use:   "delete",
 		Short: "Remove custom nameservers",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := confirm.Destructive(cmd, fmt.Sprintf("remove the custom nameservers of domain %d", domainID), fmt.Sprint(domainID)); err != nil {
+				return err
+			}
+
 			client := api.NewClient()
-			_, err := client.Delete(fmt.Sprintf("/v1/cdn/ng/domains/%d/dns/custom-ns", domainID))
+			resp, err := client.Delete(fmt.Sprintf("/v1/cdn/ng/domains/%d/dns/custom-ns", domainID))
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Custom nameservers removed successfully")
-			return nil
+			return output.Done(cmd, "Custom nameservers removed successfully", resp.Data)
 		},
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
 	cmd.MarkFlagRequired("domain")
+	confirm.AddFlags(cmd)
 
 	return cmd
 }
@@ -595,7 +601,6 @@ func newDNSDNSSECCmd() *cobra.Command {
 
 func newDNSSECStatusCmd() *cobra.Command {
 	var domainID int
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "status",
@@ -607,18 +612,17 @@ func newDNSSECStatusCmd() *cobra.Command {
 				return err
 			}
 
-			if jsonOutput {
-				fmt.Println(string(resp.Data))
-				return nil
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var dnssec struct {
-				Enabled   bool   `json:"enabled"`
-				Algorithm string `json:"algorithm"`
-				DS        string `json:"ds"`
-				KeyTag    int    `json:"key_tag"`
+				Enabled    bool   `json:"enabled"`
+				Algorithm  string `json:"algorithm"`
+				DS         string `json:"ds"`
+				KeyTag     int    `json:"key_tag"`
 				DigestType string `json:"digest_type"`
-				Digest    string `json:"digest"`
+				Digest     string `json:"digest"`
 			}
 			if err := json.Unmarshal(resp.Data, &dnssec); err != nil {
 				fmt.Println(string(resp.Data))
@@ -642,7 +646,6 @@ func newDNSSECStatusCmd() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -661,6 +664,9 @@ func newDNSSECEnableCmd() *cobra.Command {
 			})
 			if err != nil {
 				return err
+			}
+			if output.IsJSON(cmd) {
+				return output.Done(cmd, "DNSSEC enabled; add the DS record to your registrar", resp.Data)
 			}
 
 			var dnssec struct {
@@ -690,23 +696,28 @@ func newDNSSECDisableCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "disable",
 		Short: "Disable DNSSEC",
+		Long:  "Disable DNSSEC and drop its keys. Remove the DS record at your registrar first, or validating resolvers will fail to resolve the domain.",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := confirm.Destructive(cmd, fmt.Sprintf("disable DNSSEC for domain %d (a DS record left at the registrar breaks resolution)", domainID), fmt.Sprint(domainID)); err != nil {
+				return err
+			}
+
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/dns/dnssec", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/dns/dnssec", domainID), map[string]interface{}{
 				"enabled": false,
 			})
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("DNSSEC disabled successfully")
-			fmt.Println("Remember to remove the DS record from your registrar")
-			return nil
+			output.Warnf(cmd, "remove the DS record from your registrar")
+			return output.Done(cmd, "DNSSEC disabled successfully", resp.Data)
 		},
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
 	cmd.MarkFlagRequired("domain")
+	confirm.AddFlags(cmd)
 
 	return cmd
 }

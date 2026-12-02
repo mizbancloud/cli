@@ -8,25 +8,27 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mizbancloud/cli/pkg/api"
+	"github.com/mizbancloud/cli/pkg/confirm"
+	"github.com/mizbancloud/cli/pkg/output"
 	"github.com/mizbancloud/cli/pkg/types"
 )
 
 type Domain struct {
-	ID                 int                  `json:"id"`
-	Name               string               `json:"name"`
-	Domain             string               `json:"domain"`
-	Status             string               `json:"status"`
-	Plan               string               `json:"plan"`
-	PlanDisplayName    string               `json:"plan_display_name"`
-	WAFEnabled         types.NumericBool    `json:"waf-enabled"`
-	DNSSECEnabled      types.NumericBool    `json:"dnssec_enabled"`
-	H3Enabled          types.NumericBool    `json:"h3_enabled"`
-	SupportsWebsocket  types.NumericBool    `json:"supports_websocket"`
-	Nameservers        *Nameserver          `json:"nameservers,omitempty"`
-	CurrentNameservers *CurrentNameserver   `json:"current_nameservers,omitempty"`
-	AddedAt            string               `json:"added_at"`
-	CreatedAt          string               `json:"created_at"`
-	UpdatedAt          string               `json:"updated_at"`
+	ID                 int                `json:"id"`
+	Name               string             `json:"name"`
+	Domain             string             `json:"domain"`
+	Status             string             `json:"status"`
+	Plan               string             `json:"plan"`
+	PlanDisplayName    string             `json:"plan_display_name"`
+	WAFEnabled         types.NumericBool  `json:"waf-enabled"`
+	DNSSECEnabled      types.NumericBool  `json:"dnssec_enabled"`
+	H3Enabled          types.NumericBool  `json:"h3_enabled"`
+	SupportsWebsocket  types.NumericBool  `json:"supports_websocket"`
+	Nameservers        *Nameserver        `json:"nameservers,omitempty"`
+	CurrentNameservers *CurrentNameserver `json:"current_nameservers,omitempty"`
+	AddedAt            string             `json:"added_at"`
+	CreatedAt          string             `json:"created_at"`
+	UpdatedAt          string             `json:"updated_at"`
 }
 
 type Nameserver struct {
@@ -62,8 +64,6 @@ func NewDomainCmd() *cobra.Command {
 }
 
 func newDomainListCmd() *cobra.Command {
-	var jsonOutput bool
-
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List all domains",
@@ -74,15 +74,13 @@ func newDomainListCmd() *cobra.Command {
 				return err
 			}
 
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
+			}
+
 			var domains []Domain
 			if err := json.Unmarshal(resp.Data, &domains); err != nil {
 				return fmt.Errorf("failed to parse domains: %w", err)
-			}
-
-			if jsonOutput {
-				output, _ := json.MarshalIndent(domains, "", "  ")
-				fmt.Println(string(output))
-				return nil
 			}
 
 			if len(domains) == 0 {
@@ -109,8 +107,6 @@ func newDomainListCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
-
 	return cmd
 }
 
@@ -126,6 +122,9 @@ func newDomainAddCmd() *cobra.Command {
 			resp, err := client.Post("/v1/cdn/ng/domains", map[string]string{"domain": domain})
 			if err != nil {
 				return err
+			}
+			if output.IsJSON(cmd) {
+				return output.Done(cmd, "Domain added", resp.Data)
 			}
 
 			var result Domain
@@ -154,8 +153,6 @@ func newDomainAddCmd() *cobra.Command {
 }
 
 func newDomainGetCmd() *cobra.Command {
-	var jsonOutput bool
-
 	cmd := &cobra.Command{
 		Use:   "get [domain-id]",
 		Short: "Get domain details",
@@ -167,15 +164,13 @@ func newDomainGetCmd() *cobra.Command {
 				return err
 			}
 
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
+			}
+
 			var domain Domain
 			if err := json.Unmarshal(resp.Data, &domain); err != nil {
 				return fmt.Errorf("failed to parse domain: %w", err)
-			}
-
-			if jsonOutput {
-				output, _ := json.MarshalIndent(domain, "", "  ")
-				fmt.Println(string(output))
-				return nil
 			}
 
 			domainName := domain.Name
@@ -206,41 +201,30 @@ func newDomainGetCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
-
 	return cmd
 }
 
 func newDomainDeleteCmd() *cobra.Command {
-	var force bool
-
 	cmd := &cobra.Command{
 		Use:   "delete [domain-id]",
 		Short: "Delete a domain",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !force {
-				fmt.Printf("Are you sure you want to delete domain %s? (yes/no): ", args[0])
-				var confirm string
-				fmt.Scanln(&confirm)
-				if confirm != "yes" {
-					fmt.Println("Aborted")
-					return nil
-				}
+			if err := confirm.Destructive(cmd, "delete domain "+args[0]+" with all its CDN settings and DNS records", args[0]); err != nil {
+				return err
 			}
 
 			client := api.NewClient()
-			_, err := client.Delete("/v1/cdn/ng/domains/" + args[0])
+			resp, err := client.Delete("/v1/cdn/ng/domains/" + args[0])
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Domain deleted successfully")
-			return nil
+			return output.Done(cmd, "Domain deleted successfully", resp.Data)
 		},
 	}
 
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip confirmation")
+	confirm.AddFlags(cmd)
 
 	return cmd
 }
@@ -257,6 +241,9 @@ func newDomainUsageCmd() *cobra.Command {
 			resp, err := client.Get("/v1/cdn/ng/domains/" + args[0] + "/usage")
 			if err != nil {
 				return err
+			}
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var usage struct {
@@ -281,11 +268,13 @@ func newDomainUsageCmd() *cobra.Command {
 	return cmd
 }
 
+// truncate shortens s to max characters (runes, not bytes).
 func truncate(s string, max int) string {
-	if len(s) <= max {
+	r := []rune(s)
+	if len(r) <= max {
 		return s
 	}
-	return s[:max-3] + "..."
+	return string(r[:max-3]) + "..."
 }
 
 func formatBytes(bytes int64) string {
@@ -302,8 +291,6 @@ func formatBytes(bytes int64) string {
 }
 
 func newDomainWhoisCmd() *cobra.Command {
-	var jsonOutput bool
-
 	cmd := &cobra.Command{
 		Use:   "whois [domain-id]",
 		Short: "Get domain WHOIS information",
@@ -315,17 +302,16 @@ func newDomainWhoisCmd() *cobra.Command {
 				return err
 			}
 
-			if jsonOutput {
-				fmt.Println(string(resp.Data))
-				return nil
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var whois struct {
-				Registrar     string `json:"registrar"`
-				CreationDate  string `json:"creation_date"`
-				ExpiryDate    string `json:"expiry_date"`
-				Nameservers   []string `json:"nameservers"`
-				Status        string `json:"status"`
+				Registrar    string   `json:"registrar"`
+				CreationDate string   `json:"creation_date"`
+				ExpiryDate   string   `json:"expiry_date"`
+				Nameservers  []string `json:"nameservers"`
+				Status       string   `json:"status"`
 			}
 			if err := json.Unmarshal(resp.Data, &whois); err != nil {
 				// If parsing fails, just print raw data
@@ -350,15 +336,12 @@ func newDomainWhoisCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
-
 	return cmd
 }
 
 func newDomainReportsCmd() *cobra.Command {
 	var domainID int
 	var period string
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "reports",
@@ -372,16 +355,15 @@ func newDomainReportsCmd() *cobra.Command {
 				return err
 			}
 
-			if jsonOutput {
-				fmt.Println(string(resp.Data))
-				return nil
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var reports struct {
-				TotalTraffic   int64 `json:"total_traffic"`
-				TotalRequests  int64 `json:"total_requests"`
-				CacheHitRatio  float64 `json:"cache_hit_ratio"`
-				BandwidthPeak  int64 `json:"bandwidth_peak"`
+				TotalTraffic  int64   `json:"total_traffic"`
+				TotalRequests int64   `json:"total_requests"`
+				CacheHitRatio float64 `json:"cache_hit_ratio"`
+				BandwidthPeak int64   `json:"bandwidth_peak"`
 			}
 			if err := json.Unmarshal(resp.Data, &reports); err != nil {
 				fmt.Println(string(resp.Data))
@@ -401,7 +383,6 @@ func newDomainReportsCmd() *cobra.Command {
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
 	cmd.Flags().StringVar(&period, "period", "day", "Time period (hour/day/week/month)")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -420,15 +401,14 @@ func newDomainRedirectModeCmd() *cobra.Command {
   - naked: Redirect to naked domain (without www)`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/redirect-mode", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/redirect-mode", domainID), map[string]interface{}{
 				"mode": mode,
 			})
 			if err != nil {
 				return err
 			}
 
-			fmt.Printf("Redirect mode set to: %s\n", mode)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("Redirect mode set to: %s", mode), resp.Data)
 		},
 	}
 

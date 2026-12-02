@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mizbancloud/cli/pkg/api"
+	"github.com/mizbancloud/cli/pkg/output"
 	"github.com/mizbancloud/cli/pkg/types"
 )
 
@@ -41,7 +42,6 @@ func NewRateLimitCmd() *cobra.Command {
 
 func newRateLimitStatusCmd() *cobra.Command {
 	var domainID int
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "status",
@@ -53,9 +53,8 @@ func newRateLimitStatusCmd() *cobra.Command {
 				return err
 			}
 
-			if jsonOutput {
-				fmt.Println(string(resp.Data))
-				return nil
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var settings RateLimitSettings
@@ -92,7 +91,6 @@ func newRateLimitStatusCmd() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -125,9 +123,12 @@ func newRateLimitSetCmd() *cobra.Command {
 				"countries":     countries,
 			}
 
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/ratelimit", domainID), body)
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/ratelimit", domainID), body)
 			if err != nil {
 				return err
+			}
+			if output.IsJSON(cmd) {
+				return output.Done(cmd, "Rate limit configuration saved", resp.Data)
 			}
 
 			enabledStr := "enabled"
@@ -185,16 +186,17 @@ func newRateLimitEnableCmd() *cobra.Command {
 				"countries":     []string{},
 			}
 
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/ratelimit", domainID), body)
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/ratelimit", domainID), body)
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Rate limiting enabled")
-			fmt.Printf("Request limit: %d req/s\n", requestCount)
-			fmt.Printf("Block duration: %d seconds\n", blockTime)
-
-			return nil
+			return output.DoneWith(cmd, "Rate limiting enabled", resp.Data, func() error {
+				fmt.Println("Rate limiting enabled")
+				fmt.Printf("Request limit: %d req/s\n", requestCount)
+				fmt.Printf("Block duration: %d seconds\n", blockTime)
+				return nil
+			})
 		},
 	}
 
@@ -236,13 +238,12 @@ func newRateLimitDisableCmd() *cobra.Command {
 				"countries":     settings.AllowCountries,
 			}
 
-			_, err = client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/ratelimit", domainID), body)
+			resp, err = client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/ratelimit", domainID), body)
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Rate limiting disabled")
-			return nil
+			return output.Done(cmd, "Rate limiting disabled", resp.Data)
 		},
 	}
 
