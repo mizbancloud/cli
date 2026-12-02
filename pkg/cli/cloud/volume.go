@@ -2,7 +2,9 @@ package cloud
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -47,6 +49,16 @@ func newVolumeListCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
 			resp, err := client.Get("/v1/cloud/volumes")
+			// The API answers HTTP 422 "No disks found" for an account without disks: an empty list.
+			var apiErr *api.Error
+			if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusUnprocessableEntity &&
+				strings.Contains(strings.ToLower(apiErr.Message), "no disks found") {
+				if output.IsJSON(cmd) {
+					return output.JSON(cmd, json.RawMessage("[]"))
+				}
+				fmt.Println("No volumes found")
+				return nil
+			}
 			if err != nil {
 				return err
 			}
