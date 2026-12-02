@@ -1,0 +1,77 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          # go.mod pins "toolchain go1.27.4"; setup-go installs that version.
+          go-version-file: go.mod
+
+      - name: Show Go version
+        run: go version
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test ./...
+
+      - name: Build
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME}"
+          commit="$(git rev-parse --short=12 HEAD)"
+          build_date="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          pkg="github.com/mizbancloud/cli/pkg/config"
+          ldflags="-s -w -X ${pkg}.Version=${version} -X ${pkg}.Commit=${commit} -X ${pkg}.BuildDate=${build_date}"
+
+          mkdir -p dist
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            goos="${target%/*}"
+            goarch="${target#*/}"
+            name="mizban-${goos}-${goarch}"
+            if [ "${goos}" = "windows" ]; then
+              name="${name}.exe"
+            fi
+            echo "Building ${name}"
+            GOOS="${goos}" GOARCH="${goarch}" go build -trimpath -ldflags "${ldflags}" -o "dist/${name}" ./cmd/mizban
+          done
+
+          cd dist
+          sha256sum mizban-* > SHA256SUMS
+          cat SHA256SUMS
+
+      - name: Check the linux/amd64 binary
+        run: ./dist/mizban-linux-amd64 --version
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          flags=(--title "${GITHUB_REF_NAME}" --generate-notes --verify-tag)
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "${GITHUB_REF_NAME}" "${flags[@]}" \
+            dist/mizban-linux-amd64 \
+            dist/mizban-linux-arm64 \
+            dist/mizban-darwin-amd64 \
+            dist/mizban-darwin-arm64 \
+            dist/mizban-windows-amd64.exe \
+            dist/mizban-windows-arm64.exe \
+            dist/SHA256SUMS
