@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mizbancloud/cli/pkg/api"
+	"github.com/mizbancloud/cli/pkg/output"
 	"github.com/mizbancloud/cli/pkg/types"
 )
 
@@ -55,7 +56,6 @@ func NewTicketCmd() *cobra.Command {
 
 func newTicketListCmd() *cobra.Command {
 	var status string
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -73,15 +73,13 @@ func newTicketListCmd() *cobra.Command {
 				return err
 			}
 
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
+			}
+
 			var tickets []Ticket
 			if err := json.Unmarshal(resp.Data, &tickets); err != nil {
 				return fmt.Errorf("failed to parse tickets: %w", err)
-			}
-
-			if jsonOutput {
-				output, _ := json.MarshalIndent(tickets, "", "  ")
-				fmt.Println(string(output))
-				return nil
 			}
 
 			if len(tickets) == 0 {
@@ -101,7 +99,6 @@ func newTicketListCmd() *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&status, "status", "", "Filter by status (open/closed/pending)")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 
 	return cmd
 }
@@ -125,6 +122,9 @@ func newTicketCreateCmd() *cobra.Command {
 			resp, err := client.Post("/v1/support/tickets", body)
 			if err != nil {
 				return err
+			}
+			if output.IsJSON(cmd) {
+				return output.Done(cmd, "Ticket created", resp.Data)
 			}
 
 			var ticket Ticket
@@ -153,8 +153,6 @@ func newTicketCreateCmd() *cobra.Command {
 }
 
 func newTicketGetCmd() *cobra.Command {
-	var jsonOutput bool
-
 	cmd := &cobra.Command{
 		Use:   "get [ticket-id]",
 		Short: "Get ticket details with replies",
@@ -166,18 +164,16 @@ func newTicketGetCmd() *cobra.Command {
 				return err
 			}
 
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
+			}
+
 			var result struct {
 				Ticket  Ticket        `json:"ticket"`
 				Replies []TicketReply `json:"replies"`
 			}
 			if err := json.Unmarshal(resp.Data, &result); err != nil {
 				return fmt.Errorf("failed to parse ticket: %w", err)
-			}
-
-			if jsonOutput {
-				output, _ := json.MarshalIndent(result, "", "  ")
-				fmt.Println(string(output))
-				return nil
 			}
 
 			fmt.Printf("ID:         %d\n", result.Ticket.ID)
@@ -208,8 +204,6 @@ func newTicketGetCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
-
 	return cmd
 }
 
@@ -222,15 +216,14 @@ func newTicketReplyCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post("/v1/support/tickets/"+args[0]+"/replies", map[string]string{
+			resp, err := client.Post("/v1/support/tickets/"+args[0]+"/replies", map[string]string{
 				"message": message,
 			})
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Reply sent successfully")
-			return nil
+			return output.Done(cmd, "Reply sent successfully", resp.Data)
 		},
 	}
 
@@ -247,15 +240,14 @@ func newTicketCloseCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post("/v1/support/tickets/"+args[0]+"/status", map[string]string{
+			resp, err := client.Post("/v1/support/tickets/"+args[0]+"/status", map[string]string{
 				"status": "closed",
 			})
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Ticket closed successfully")
-			return nil
+			return output.Done(cmd, "Ticket closed successfully", resp.Data)
 		},
 	}
 }
@@ -269,6 +261,9 @@ func newTicketDepartmentsCmd() *cobra.Command {
 			resp, err := client.Get("/v1/support/tickets/departments")
 			if err != nil {
 				return err
+			}
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var departments []struct {
@@ -290,9 +285,11 @@ func newTicketDepartmentsCmd() *cobra.Command {
 	}
 }
 
+// truncate shortens s to max characters (runes, not bytes).
 func truncate(s string, max int) string {
-	if len(s) <= max {
+	r := []rune(s)
+	if len(r) <= max {
 		return s
 	}
-	return s[:max-3] + "..."
+	return string(r[:max-3]) + "..."
 }

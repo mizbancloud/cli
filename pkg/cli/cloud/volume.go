@@ -8,6 +8,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mizbancloud/cli/pkg/api"
+	"github.com/mizbancloud/cli/pkg/confirm"
+	"github.com/mizbancloud/cli/pkg/output"
 )
 
 type Volume struct {
@@ -39,8 +41,6 @@ func NewVolumeCmd() *cobra.Command {
 }
 
 func newVolumeListCmd() *cobra.Command {
-	var jsonOutput bool
-
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List all volumes",
@@ -51,15 +51,13 @@ func newVolumeListCmd() *cobra.Command {
 				return err
 			}
 
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
+			}
+
 			var volumes []Volume
 			if err := json.Unmarshal(resp.Data, &volumes); err != nil {
 				return fmt.Errorf("failed to parse volumes: %w", err)
-			}
-
-			if jsonOutput {
-				output, _ := json.MarshalIndent(volumes, "", "  ")
-				fmt.Println(string(output))
-				return nil
 			}
 
 			if len(volumes) == 0 {
@@ -80,8 +78,6 @@ func newVolumeListCmd() *cobra.Command {
 			return nil
 		},
 	}
-
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 
 	return cmd
 }
@@ -105,6 +101,9 @@ func newVolumeCreateCmd() *cobra.Command {
 			resp, err := client.Post("/v1/cloud/volumes", body)
 			if err != nil {
 				return err
+			}
+			if output.IsJSON(cmd) {
+				return output.Done(cmd, "Volume created", resp.Data)
 			}
 
 			var volume Volume
@@ -131,8 +130,6 @@ func newVolumeCreateCmd() *cobra.Command {
 }
 
 func newVolumeGetCmd() *cobra.Command {
-	var jsonOutput bool
-
 	cmd := &cobra.Command{
 		Use:   "get [volume-id]",
 		Short: "Get volume details",
@@ -144,15 +141,13 @@ func newVolumeGetCmd() *cobra.Command {
 				return err
 			}
 
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
+			}
+
 			var volume Volume
 			if err := json.Unmarshal(resp.Data, &volume); err != nil {
 				return fmt.Errorf("failed to parse volume: %w", err)
-			}
-
-			if jsonOutput {
-				output, _ := json.MarshalIndent(volume, "", "  ")
-				fmt.Println(string(output))
-				return nil
 			}
 
 			fmt.Printf("ID:        %d\n", volume.ID)
@@ -166,41 +161,30 @@ func newVolumeGetCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
-
 	return cmd
 }
 
 func newVolumeDeleteCmd() *cobra.Command {
-	var force bool
-
 	cmd := &cobra.Command{
 		Use:   "delete [volume-id]",
 		Short: "Delete a volume",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !force {
-				fmt.Printf("Are you sure you want to delete volume %s? (yes/no): ", args[0])
-				var confirm string
-				fmt.Scanln(&confirm)
-				if confirm != "yes" {
-					fmt.Println("Aborted")
-					return nil
-				}
+			if err := confirm.Destructive(cmd, "permanently delete volume "+args[0]+" and its data", args[0]); err != nil {
+				return err
 			}
 
 			client := api.NewClient()
-			_, err := client.Delete("/v1/cloud/volumes/" + args[0])
+			resp, err := client.Delete("/v1/cloud/volumes/" + args[0])
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Volume deleted successfully")
-			return nil
+			return output.Done(cmd, "Volume deleted successfully", resp.Data)
 		},
 	}
 
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip confirmation")
+	confirm.AddFlags(cmd)
 
 	return cmd
 }
@@ -214,7 +198,7 @@ func newVolumeAttachCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post("/v1/cloud/volumes/attach", map[string]interface{}{
+			resp, err := client.Post("/v1/cloud/volumes/attach", map[string]interface{}{
 				"volume_id": args[0],
 				"server_id": serverID,
 			})
@@ -222,8 +206,7 @@ func newVolumeAttachCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Println("Volume attached successfully")
-			return nil
+			return output.Done(cmd, "Volume attached successfully", resp.Data)
 		},
 	}
 
@@ -241,8 +224,12 @@ func newVolumeDetachCmd() *cobra.Command {
 		Short: "Detach volume from server",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := confirm.Destructive(cmd, fmt.Sprintf("detach volume %s from server %d", args[0], serverID), args[0]); err != nil {
+				return err
+			}
+
 			client := api.NewClient()
-			_, err := client.Post("/v1/cloud/volumes/detach", map[string]interface{}{
+			resp, err := client.Post("/v1/cloud/volumes/detach", map[string]interface{}{
 				"volume_id": args[0],
 				"server_id": serverID,
 			})
@@ -250,13 +237,14 @@ func newVolumeDetachCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Println("Volume detached successfully")
-			return nil
+			return output.Done(cmd, "Volume detached successfully", resp.Data)
 		},
 	}
 
 	cmd.Flags().IntVar(&serverID, "server", 0, "Server ID to detach from")
 	cmd.MarkFlagRequired("server")
+
+	confirm.AddFlags(cmd)
 
 	return cmd
 }
@@ -270,15 +258,14 @@ func newVolumeResizeCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Put("/v1/cloud/volumes/"+args[0], map[string]interface{}{
+			resp, err := client.Put("/v1/cloud/volumes/"+args[0], map[string]interface{}{
 				"size": size,
 			})
 			if err != nil {
 				return err
 			}
 
-			fmt.Printf("Volume resized to %d GB\n", size)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("Volume resized to %d GB", size), resp.Data)
 		},
 	}
 

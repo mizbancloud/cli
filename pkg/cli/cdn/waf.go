@@ -8,6 +8,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mizbancloud/cli/pkg/api"
+	"github.com/mizbancloud/cli/pkg/confirm"
+	"github.com/mizbancloud/cli/pkg/output"
 )
 
 type WAFRule struct {
@@ -49,7 +51,6 @@ func NewWAFCmd() *cobra.Command {
 
 func newWAFStatusCmd() *cobra.Command {
 	var domainID int
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "status",
@@ -61,9 +62,8 @@ func newWAFStatusCmd() *cobra.Command {
 				return err
 			}
 
-			if jsonOutput {
-				fmt.Println(string(resp.Data))
-				return nil
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var status struct {
@@ -87,7 +87,6 @@ func newWAFStatusCmd() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -102,7 +101,7 @@ func newWAFEnableCmd() *cobra.Command {
 		Short: "Enable WAF",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Put(fmt.Sprintf("/v1/cdn/ng/domains/%d/waf", domainID), map[string]interface{}{
+			resp, err := client.Put(fmt.Sprintf("/v1/cdn/ng/domains/%d/waf", domainID), map[string]interface{}{
 				"enabled": true,
 				"mode":    mode,
 			})
@@ -110,8 +109,7 @@ func newWAFEnableCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Printf("WAF enabled (mode: %s)\n", mode)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("WAF enabled (mode: %s)", mode), resp.Data)
 		},
 	}
 
@@ -131,15 +129,14 @@ func newWAFDisableCmd() *cobra.Command {
 		Short: "Disable WAF",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Put(fmt.Sprintf("/v1/cdn/ng/domains/%d/waf", domainID), map[string]interface{}{
+			resp, err := client.Put(fmt.Sprintf("/v1/cdn/ng/domains/%d/waf", domainID), map[string]interface{}{
 				"enabled": false,
 			})
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("WAF disabled")
-			return nil
+			return output.Done(cmd, "WAF disabled", resp.Data)
 		},
 	}
 
@@ -151,7 +148,6 @@ func newWAFDisableCmd() *cobra.Command {
 
 func newWAFLayersCmd() *cobra.Command {
 	var domainID int
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "layers",
@@ -163,9 +159,8 @@ func newWAFLayersCmd() *cobra.Command {
 				return err
 			}
 
-			if jsonOutput {
-				fmt.Println(string(resp.Data))
-				return nil
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var layers []WAFLayer
@@ -193,7 +188,6 @@ func newWAFLayersCmd() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -214,7 +208,6 @@ func newWAFRulesCmd() *cobra.Command {
 
 func newWAFRulesListCmd() *cobra.Command {
 	var domainID int
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -226,15 +219,13 @@ func newWAFRulesListCmd() *cobra.Command {
 				return err
 			}
 
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
+			}
+
 			var rules []WAFRule
 			if err := json.Unmarshal(resp.Data, &rules); err != nil {
 				return fmt.Errorf("failed to parse rules: %w", err)
-			}
-
-			if jsonOutput {
-				output, _ := json.MarshalIndent(rules, "", "  ")
-				fmt.Println(string(output))
-				return nil
 			}
 
 			if len(rules) == 0 {
@@ -257,7 +248,6 @@ func newWAFRulesListCmd() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -265,7 +255,6 @@ func newWAFRulesListCmd() *cobra.Command {
 
 func newWAFRulesDisabledCmd() *cobra.Command {
 	var domainID int
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "disabled",
@@ -277,9 +266,8 @@ func newWAFRulesDisabledCmd() *cobra.Command {
 				return err
 			}
 
-			if jsonOutput {
-				fmt.Println(string(resp.Data))
-				return nil
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var rules []WAFRule
@@ -303,7 +291,6 @@ func newWAFRulesDisabledCmd() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -319,7 +306,7 @@ func newWAFRuleToggleCmd() *cobra.Command {
 		Short: "Enable/disable a WAF rule",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Put(fmt.Sprintf("/v1/cdn/ng/domains/%d/waf/switch-rule", domainID), map[string]interface{}{
+			resp, err := client.Put(fmt.Sprintf("/v1/cdn/ng/domains/%d/waf/switch-rule", domainID), map[string]interface{}{
 				"rule_id": ruleID,
 				"enabled": enabled,
 			})
@@ -327,12 +314,11 @@ func newWAFRuleToggleCmd() *cobra.Command {
 				return err
 			}
 
+			msg := fmt.Sprintf("WAF rule %s disabled", ruleID)
 			if enabled {
-				fmt.Printf("WAF rule %s enabled\n", ruleID)
-			} else {
-				fmt.Printf("WAF rule %s disabled\n", ruleID)
+				msg = fmt.Sprintf("WAF rule %s enabled", ruleID)
 			}
-			return nil
+			return output.Done(cmd, msg, resp.Data)
 		},
 	}
 
@@ -367,7 +353,7 @@ func newWAFGroupToggleCmd() *cobra.Command {
 		Short: "Enable/disable a WAF rule group",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Put(fmt.Sprintf("/v1/cdn/ng/domains/%d/waf/switch-group", domainID), map[string]interface{}{
+			resp, err := client.Put(fmt.Sprintf("/v1/cdn/ng/domains/%d/waf/switch-group", domainID), map[string]interface{}{
 				"group_id": groupID,
 				"enabled":  enabled,
 			})
@@ -375,12 +361,11 @@ func newWAFGroupToggleCmd() *cobra.Command {
 				return err
 			}
 
+			msg := fmt.Sprintf("WAF group %s disabled", groupID)
 			if enabled {
-				fmt.Printf("WAF group %s enabled\n", groupID)
-			} else {
-				fmt.Printf("WAF group %s disabled\n", groupID)
+				msg = fmt.Sprintf("WAF group %s enabled", groupID)
 			}
-			return nil
+			return output.Done(cmd, msg, resp.Data)
 		},
 	}
 
@@ -417,7 +402,7 @@ func newWAFBlockIPCmd() *cobra.Command {
 		Short: "Block an IP address",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/firewall", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/firewall", domainID), map[string]interface{}{
 				"ip":     ip,
 				"action": action,
 			})
@@ -425,8 +410,7 @@ func newWAFBlockIPCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Printf("IP %s added with action: %s\n", ip, action)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("IP %s added with action: %s", ip, action), resp.Data)
 		},
 	}
 
@@ -448,8 +432,12 @@ func newWAFUnblockIPCmd() *cobra.Command {
 		Use:   "unblock-ip",
 		Short: "Remove IP from firewall",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := confirm.Destructive(cmd, fmt.Sprintf("remove the firewall rule for IP %s on domain %d", ip, domainID), ip); err != nil {
+				return err
+			}
+
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/firewall", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/firewall", domainID), map[string]interface{}{
 				"ip":     ip,
 				"action": "remove",
 			})
@@ -457,8 +445,7 @@ func newWAFUnblockIPCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Printf("IP %s removed from firewall\n", ip)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("IP %s removed from firewall", ip), resp.Data)
 		},
 	}
 
@@ -467,6 +454,8 @@ func newWAFUnblockIPCmd() *cobra.Command {
 
 	cmd.MarkFlagRequired("domain")
 	cmd.MarkFlagRequired("ip")
+
+	confirm.AddFlags(cmd)
 
 	return cmd
 }
@@ -480,7 +469,7 @@ func newWAFBlockCountryCmd() *cobra.Command {
 		Short: "Block a country",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/firewall", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/firewall", domainID), map[string]interface{}{
 				"country": country,
 				"action":  "block",
 			})
@@ -488,8 +477,7 @@ func newWAFBlockCountryCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Printf("Country %s blocked\n", country)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("Country %s blocked", country), resp.Data)
 		},
 	}
 
@@ -510,8 +498,12 @@ func newWAFUnblockCountryCmd() *cobra.Command {
 		Use:   "unblock-country",
 		Short: "Unblock a country",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := confirm.Destructive(cmd, fmt.Sprintf("remove the firewall rule for country %s on domain %d", country, domainID), country); err != nil {
+				return err
+			}
+
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/firewall", domainID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/firewall", domainID), map[string]interface{}{
 				"country": country,
 				"action":  "remove",
 			})
@@ -519,8 +511,7 @@ func newWAFUnblockCountryCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Printf("Country %s unblocked\n", country)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("Country %s unblocked", country), resp.Data)
 		},
 	}
 
@@ -530,6 +521,7 @@ func newWAFUnblockCountryCmd() *cobra.Command {
 	cmd.MarkFlagRequired("domain")
 	cmd.MarkFlagRequired("country")
 
+	confirm.AddFlags(cmd)
+
 	return cmd
 }
-

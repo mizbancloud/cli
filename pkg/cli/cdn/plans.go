@@ -8,14 +8,15 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mizbancloud/cli/pkg/api"
+	"github.com/mizbancloud/cli/pkg/output"
 )
 
 type CDNPlan struct {
-	ID          int    `json:"id"`
-	Name        string `json:"name"`
-	DisplayName string `json:"display_name"`
-	Traffic     int64  `json:"traffic"`
-	Price       int64  `json:"price"`
+	ID          int      `json:"id"`
+	Name        string   `json:"name"`
+	DisplayName string   `json:"display_name"`
+	Traffic     int64    `json:"traffic"`
+	Price       int64    `json:"price"`
 	Features    []string `json:"features"`
 }
 
@@ -33,8 +34,6 @@ func NewPlansCmd() *cobra.Command {
 }
 
 func newPlansListCmd() *cobra.Command {
-	var jsonOutput bool
-
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List available CDN plans",
@@ -45,9 +44,8 @@ func newPlansListCmd() *cobra.Command {
 				return err
 			}
 
-			if jsonOutput {
-				fmt.Println(string(resp.Data))
-				return nil
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var plans []CDNPlan
@@ -75,8 +73,6 @@ func newPlansListCmd() *cobra.Command {
 			return nil
 		},
 	}
-
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 
 	return cmd
 }

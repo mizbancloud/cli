@@ -8,6 +8,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mizbancloud/cli/pkg/api"
+	"github.com/mizbancloud/cli/pkg/confirm"
+	"github.com/mizbancloud/cli/pkg/output"
 )
 
 type PageRulePath struct {
@@ -42,7 +44,6 @@ func NewPageRulesCmd() *cobra.Command {
 
 func newPageRulesListCmd() *cobra.Command {
 	var domainID int
-	var jsonOutput bool
 	var ruleType string
 
 	cmd := &cobra.Command{
@@ -67,9 +68,8 @@ func newPageRulesListCmd() *cobra.Command {
 				return err
 			}
 
-			if jsonOutput {
-				fmt.Println(string(resp.Data))
-				return nil
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var paths []PageRulePath
@@ -93,7 +93,6 @@ func newPageRulesListCmd() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.Flags().StringVar(&ruleType, "type", "all", "Rule type (all/waf/ratelimit/ddos/firewall)")
 	cmd.MarkFlagRequired("domain")
 
@@ -120,6 +119,9 @@ func newPageRulesAddPathCmd() *cobra.Command {
 			})
 			if err != nil {
 				return err
+			}
+			if output.IsJSON(cmd) {
+				return output.Done(cmd, "Path added", resp.Data)
 			}
 
 			var result PageRulePath
@@ -148,36 +150,28 @@ func newPageRulesAddPathCmd() *cobra.Command {
 
 func newPageRulesDeletePathCmd() *cobra.Command {
 	var domainID int
-	var force bool
 
 	cmd := &cobra.Command{
 		Use:   "delete-path [path-id]",
 		Short: "Delete a page rule path",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !force {
-				fmt.Printf("Are you sure you want to delete path %s? (yes/no): ", args[0])
-				var confirm string
-				fmt.Scanln(&confirm)
-				if confirm != "yes" {
-					fmt.Println("Aborted")
-					return nil
-				}
+			if err := confirm.Destructive(cmd, fmt.Sprintf("delete path %s and its rules on domain %d", args[0], domainID), args[0]); err != nil {
+				return err
 			}
 
 			client := api.NewClient()
-			_, err := client.Delete(fmt.Sprintf("/v1/cdn/ng/domains/%d/paths/%s", domainID, args[0]))
+			resp, err := client.Delete(fmt.Sprintf("/v1/cdn/ng/domains/%d/paths/%s", domainID, args[0]))
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Path deleted successfully")
-			return nil
+			return output.Done(cmd, "Path deleted successfully", resp.Data)
 		},
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip confirmation")
+	confirm.AddFlags(cmd)
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -207,7 +201,7 @@ Settings should be JSON format.`,
 			}
 
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/paths/%d/rules", domainID, pathID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/paths/%d/rules", domainID, pathID), map[string]interface{}{
 				"type":     ruleType,
 				"settings": settingsMap,
 			})
@@ -215,8 +209,7 @@ Settings should be JSON format.`,
 				return err
 			}
 
-			fmt.Printf("Rule '%s' set for path %d successfully\n", ruleType, pathID)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("Rule '%s' set for path %d successfully", ruleType, pathID), resp.Data)
 		},
 	}
 
@@ -240,14 +233,17 @@ func newPageRulesDeleteRuleCmd() *cobra.Command {
 		Use:   "delete-rule",
 		Short: "Delete a rule from a path",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := confirm.Destructive(cmd, fmt.Sprintf("delete the %s rule of path %d on domain %d", ruleType, pathID, domainID), ruleType); err != nil {
+				return err
+			}
+
 			client := api.NewClient()
-			_, err := client.Delete(fmt.Sprintf("/v1/cdn/ng/domains/%d/paths/%d/rules/%s", domainID, pathID, ruleType))
+			resp, err := client.Delete(fmt.Sprintf("/v1/cdn/ng/domains/%d/paths/%d/rules/%s", domainID, pathID, ruleType))
 			if err != nil {
 				return err
 			}
 
-			fmt.Printf("Rule '%s' deleted from path %d\n", ruleType, pathID)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("Rule '%s' deleted from path %d", ruleType, pathID), resp.Data)
 		},
 	}
 
@@ -257,6 +253,8 @@ func newPageRulesDeleteRuleCmd() *cobra.Command {
 	cmd.MarkFlagRequired("domain")
 	cmd.MarkFlagRequired("path")
 	cmd.MarkFlagRequired("type")
+
+	confirm.AddFlags(cmd)
 
 	return cmd
 }

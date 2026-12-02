@@ -8,6 +8,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mizbancloud/cli/pkg/api"
+	"github.com/mizbancloud/cli/pkg/confirm"
+	"github.com/mizbancloud/cli/pkg/output"
 )
 
 type SSHKey struct {
@@ -36,8 +38,6 @@ func NewSSHCmd() *cobra.Command {
 }
 
 func newSSHListCmd() *cobra.Command {
-	var jsonOutput bool
-
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List all SSH keys",
@@ -48,15 +48,13 @@ func newSSHListCmd() *cobra.Command {
 				return err
 			}
 
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
+			}
+
 			var keys []SSHKey
 			if err := json.Unmarshal(resp.Data, &keys); err != nil {
 				return fmt.Errorf("failed to parse SSH keys: %w", err)
-			}
-
-			if jsonOutput {
-				output, _ := json.MarshalIndent(keys, "", "  ")
-				fmt.Println(string(output))
-				return nil
 			}
 
 			if len(keys) == 0 {
@@ -73,8 +71,6 @@ func newSSHListCmd() *cobra.Command {
 			return nil
 		},
 	}
-
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 
 	return cmd
 }
@@ -96,6 +92,9 @@ func newSSHAddCmd() *cobra.Command {
 			resp, err := client.Post("/v1/cloud/ssh", body)
 			if err != nil {
 				return err
+			}
+			if output.IsJSON(cmd) {
+				return output.Done(cmd, "SSH key added", resp.Data)
 			}
 
 			var key SSHKey
@@ -122,8 +121,6 @@ func newSSHAddCmd() *cobra.Command {
 }
 
 func newSSHGetCmd() *cobra.Command {
-	var jsonOutput bool
-
 	cmd := &cobra.Command{
 		Use:   "get [key-id]",
 		Short: "Get SSH key details",
@@ -135,15 +132,13 @@ func newSSHGetCmd() *cobra.Command {
 				return err
 			}
 
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
+			}
+
 			var key SSHKey
 			if err := json.Unmarshal(resp.Data, &key); err != nil {
 				return fmt.Errorf("failed to parse SSH key: %w", err)
-			}
-
-			if jsonOutput {
-				output, _ := json.MarshalIndent(key, "", "  ")
-				fmt.Println(string(output))
-				return nil
 			}
 
 			fmt.Printf("ID:          %d\n", key.ID)
@@ -155,41 +150,30 @@ func newSSHGetCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
-
 	return cmd
 }
 
 func newSSHDeleteCmd() *cobra.Command {
-	var force bool
-
 	cmd := &cobra.Command{
 		Use:   "delete [key-id]",
 		Short: "Delete an SSH key",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !force {
-				fmt.Printf("Are you sure you want to delete SSH key %s? (yes/no): ", args[0])
-				var confirm string
-				fmt.Scanln(&confirm)
-				if confirm != "yes" {
-					fmt.Println("Aborted")
-					return nil
-				}
+			if err := confirm.Destructive(cmd, "delete SSH key "+args[0], args[0]); err != nil {
+				return err
 			}
 
 			client := api.NewClient()
-			_, err := client.Delete("/v1/cloud/ssh/" + args[0])
+			resp, err := client.Delete("/v1/cloud/ssh/" + args[0])
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("SSH key deleted successfully")
-			return nil
+			return output.Done(cmd, "SSH key deleted successfully", resp.Data)
 		},
 	}
 
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip confirmation")
+	confirm.AddFlags(cmd)
 
 	return cmd
 }
@@ -206,6 +190,10 @@ func newSSHGenerateCmd() *cobra.Command {
 			resp, err := client.Get("/v1/cloud/ssh/random")
 			if err != nil {
 				return err
+			}
+
+			if output.IsJSON(cmd) {
+				return output.Done(cmd, "SSH key pair generated; store the private key securely", resp.Data)
 			}
 
 			var result struct {

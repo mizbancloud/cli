@@ -8,25 +8,27 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mizbancloud/cli/pkg/api"
+	"github.com/mizbancloud/cli/pkg/confirm"
+	"github.com/mizbancloud/cli/pkg/output"
 	"github.com/mizbancloud/cli/pkg/types"
 )
 
 type ClusterPool struct {
-	ID                      int               `json:"id"`
-	DomainID                int               `json:"domain_id"`
-	Name                    string            `json:"name"`
-	Port                    int               `json:"port"`
-	Description             string            `json:"description"`
-	Method                  string            `json:"method"`
-	HashKey                 string            `json:"hash_key,omitempty"`
-	ErrorReporting          types.NumericBool `json:"error_reporting"`
-	MonitoringProtocol      string            `json:"monitoring_protocol,omitempty"`
-	MonitoringPort          int               `json:"monitoring_port,omitempty"`
-	MonitoringMethod        string            `json:"monitoring_method,omitempty"`
+	ID                       int               `json:"id"`
+	DomainID                 int               `json:"domain_id"`
+	Name                     string            `json:"name"`
+	Port                     int               `json:"port"`
+	Description              string            `json:"description"`
+	Method                   string            `json:"method"`
+	HashKey                  string            `json:"hash_key,omitempty"`
+	ErrorReporting           types.NumericBool `json:"error_reporting"`
+	MonitoringProtocol       string            `json:"monitoring_protocol,omitempty"`
+	MonitoringPort           int               `json:"monitoring_port,omitempty"`
+	MonitoringMethod         string            `json:"monitoring_method,omitempty"`
 	MonitoringErrorReporting types.NumericBool `json:"monitoring_error_reporting"`
-	Servers                 []ClusterServer   `json:"servers,omitempty"`
-	CreatedAt               string            `json:"created_at"`
-	UpdatedAt               string            `json:"updated_at"`
+	Servers                  []ClusterServer   `json:"servers,omitempty"`
+	CreatedAt                string            `json:"created_at"`
+	UpdatedAt                string            `json:"updated_at"`
 }
 
 type ClusterServer struct {
@@ -62,7 +64,6 @@ func NewClusterCmd() *cobra.Command {
 
 func newClusterListCmd() *cobra.Command {
 	var domainID int
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "list",
@@ -74,15 +75,13 @@ func newClusterListCmd() *cobra.Command {
 				return err
 			}
 
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
+			}
+
 			var pools []ClusterPool
 			if err := json.Unmarshal(resp.Data, &pools); err != nil {
 				return fmt.Errorf("failed to parse clusters: %w", err)
-			}
-
-			if jsonOutput {
-				output, _ := json.MarshalIndent(pools, "", "  ")
-				fmt.Println(string(output))
-				return nil
 			}
 
 			if len(pools) == 0 {
@@ -131,7 +130,6 @@ func newClusterListCmd() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -146,7 +144,6 @@ type ClusterAssignment struct {
 
 func newClusterAssignmentsCmd() *cobra.Command {
 	var domainID int
-	var jsonOutput bool
 
 	cmd := &cobra.Command{
 		Use:   "assignments",
@@ -159,9 +156,8 @@ func newClusterAssignmentsCmd() *cobra.Command {
 				return err
 			}
 
-			if jsonOutput {
-				fmt.Println(string(resp.Data))
-				return nil
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var assignments []ClusterAssignment
@@ -186,7 +182,6 @@ func newClusterAssignmentsCmd() *cobra.Command {
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 	cmd.MarkFlagRequired("domain")
 
 	return cmd
@@ -217,6 +212,9 @@ func newClusterAddCmd() *cobra.Command {
 			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cluster", domainID), body)
 			if err != nil {
 				return err
+			}
+			if output.IsJSON(cmd) {
+				return output.Done(cmd, "Cluster pool created", resp.Data)
 			}
 
 			var pool ClusterPool
@@ -269,13 +267,12 @@ func newClusterUpdateCmd() *cobra.Command {
 				body["hash_key"] = hashKey
 			}
 
-			_, err := client.Put(fmt.Sprintf("/v1/cdn/ng/domains/%d/cluster/%d", domainID, clusterID), body)
+			resp, err := client.Put(fmt.Sprintf("/v1/cdn/ng/domains/%d/cluster/%d", domainID, clusterID), body)
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Cluster pool updated successfully")
-			return nil
+			return output.Done(cmd, "Cluster pool updated successfully", resp.Data)
 		},
 	}
 
@@ -296,36 +293,28 @@ func newClusterUpdateCmd() *cobra.Command {
 
 func newClusterDeleteCmd() *cobra.Command {
 	var domainID, clusterID int
-	var force bool
 
 	cmd := &cobra.Command{
 		Use:   "delete",
 		Short: "Delete a cluster pool",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !force {
-				fmt.Printf("Are you sure you want to delete cluster %d? (yes/no): ", clusterID)
-				var confirm string
-				fmt.Scanln(&confirm)
-				if confirm != "yes" {
-					fmt.Println("Aborted")
-					return nil
-				}
+			if err := confirm.Destructive(cmd, fmt.Sprintf("delete cluster pool %d of domain %d", clusterID, domainID), fmt.Sprint(clusterID)); err != nil {
+				return err
 			}
 
 			client := api.NewClient()
-			_, err := client.Delete(fmt.Sprintf("/v1/cdn/ng/domains/%d/cluster/%d", domainID, clusterID))
+			resp, err := client.Delete(fmt.Sprintf("/v1/cdn/ng/domains/%d/cluster/%d", domainID, clusterID))
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Cluster pool deleted successfully")
-			return nil
+			return output.Done(cmd, "Cluster pool deleted successfully", resp.Data)
 		},
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
 	cmd.Flags().IntVar(&clusterID, "cluster", 0, "Cluster ID")
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip confirmation")
+	confirm.AddFlags(cmd)
 
 	cmd.MarkFlagRequired("domain")
 	cmd.MarkFlagRequired("cluster")
@@ -367,13 +356,12 @@ func newClusterServerAddCmd() *cobra.Command {
 				body["host_header"] = hostHeader
 			}
 
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cluster/%d/servers", domainID, clusterID), body)
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cluster/%d/servers", domainID, clusterID), body)
 			if err != nil {
 				return err
 			}
 
-			fmt.Printf("Server %s added to cluster successfully\n", address)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("Server %s added to cluster successfully", address), resp.Data)
 		},
 	}
 
@@ -395,37 +383,29 @@ func newClusterServerAddCmd() *cobra.Command {
 
 func newClusterServerDeleteCmd() *cobra.Command {
 	var domainID, clusterID, serverID int
-	var force bool
 
 	cmd := &cobra.Command{
 		Use:   "delete",
 		Short: "Remove a server from cluster",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !force {
-				fmt.Printf("Are you sure you want to remove server %d? (yes/no): ", serverID)
-				var confirm string
-				fmt.Scanln(&confirm)
-				if confirm != "yes" {
-					fmt.Println("Aborted")
-					return nil
-				}
+			if err := confirm.Destructive(cmd, fmt.Sprintf("remove origin server %d from cluster %d of domain %d", serverID, clusterID, domainID), fmt.Sprint(serverID)); err != nil {
+				return err
 			}
 
 			client := api.NewClient()
-			_, err := client.Delete(fmt.Sprintf("/v1/cdn/ng/domains/%d/cluster/%d/servers/%d", domainID, clusterID, serverID))
+			resp, err := client.Delete(fmt.Sprintf("/v1/cdn/ng/domains/%d/cluster/%d/servers/%d", domainID, clusterID, serverID))
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Server removed from cluster successfully")
-			return nil
+			return output.Done(cmd, "Server removed from cluster successfully", resp.Data)
 		},
 	}
 
 	cmd.Flags().IntVar(&domainID, "domain", 0, "Domain ID")
 	cmd.Flags().IntVar(&clusterID, "cluster", 0, "Cluster ID")
 	cmd.Flags().IntVar(&serverID, "server", 0, "Server ID")
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip confirmation")
+	confirm.AddFlags(cmd)
 
 	cmd.MarkFlagRequired("domain")
 	cmd.MarkFlagRequired("cluster")
@@ -443,15 +423,14 @@ func newClusterAssignCmd() *cobra.Command {
 		Long:  "Assign a cluster pool to handle requests for a specific path/page rule.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cluster/%d/assign", domainID, clusterID), map[string]interface{}{
+			resp, err := client.Post(fmt.Sprintf("/v1/cdn/ng/domains/%d/cluster/%d/assign", domainID, clusterID), map[string]interface{}{
 				"path_id": pathID,
 			})
 			if err != nil {
 				return err
 			}
 
-			fmt.Printf("Cluster %d assigned to path %d successfully\n", clusterID, pathID)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("Cluster %d assigned to path %d successfully", clusterID, pathID), resp.Data)
 		},
 	}
 
@@ -474,14 +453,17 @@ func newClusterUnassignCmd() *cobra.Command {
 		Short: "Unassign cluster from a path",
 		Long:  "Remove cluster assignment from a specific path/page rule.",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := confirm.Destructive(cmd, fmt.Sprintf("unassign cluster %d from path %d of domain %d", clusterID, pathID, domainID), fmt.Sprint(clusterID)); err != nil {
+				return err
+			}
+
 			client := api.NewClient()
-			_, err := client.Delete(fmt.Sprintf("/v1/cdn/ng/domains/%d/cluster/%d/assign/%d", domainID, clusterID, pathID))
+			resp, err := client.Delete(fmt.Sprintf("/v1/cdn/ng/domains/%d/cluster/%d/assign/%d", domainID, clusterID, pathID))
 			if err != nil {
 				return err
 			}
 
-			fmt.Printf("Cluster %d unassigned from path %d successfully\n", clusterID, pathID)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("Cluster %d unassigned from path %d successfully", clusterID, pathID), resp.Data)
 		},
 	}
 
@@ -492,6 +474,8 @@ func newClusterUnassignCmd() *cobra.Command {
 	cmd.MarkFlagRequired("domain")
 	cmd.MarkFlagRequired("cluster")
 	cmd.MarkFlagRequired("path")
+
+	confirm.AddFlags(cmd)
 
 	return cmd
 }

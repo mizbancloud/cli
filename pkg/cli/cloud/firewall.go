@@ -8,6 +8,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/mizbancloud/cli/pkg/api"
+	"github.com/mizbancloud/cli/pkg/confirm"
+	"github.com/mizbancloud/cli/pkg/output"
 )
 
 type Firewall struct {
@@ -46,8 +48,6 @@ func NewFirewallCmd() *cobra.Command {
 }
 
 func newFirewallListCmd() *cobra.Command {
-	var jsonOutput bool
-
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List all firewalls",
@@ -58,15 +58,13 @@ func newFirewallListCmd() *cobra.Command {
 				return err
 			}
 
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
+			}
+
 			var firewalls []Firewall
 			if err := json.Unmarshal(resp.Data, &firewalls); err != nil {
 				return fmt.Errorf("failed to parse firewalls: %w", err)
-			}
-
-			if jsonOutput {
-				output, _ := json.MarshalIndent(firewalls, "", "  ")
-				fmt.Println(string(output))
-				return nil
 			}
 
 			if len(firewalls) == 0 {
@@ -84,8 +82,6 @@ func newFirewallListCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
-
 	return cmd
 }
 
@@ -101,6 +97,9 @@ func newFirewallCreateCmd() *cobra.Command {
 			resp, err := client.Post("/v1/cloud/firewall", map[string]string{"name": name})
 			if err != nil {
 				return err
+			}
+			if output.IsJSON(cmd) {
+				return output.Done(cmd, "Firewall created", resp.Data)
 			}
 
 			var firewall Firewall
@@ -123,35 +122,26 @@ func newFirewallCreateCmd() *cobra.Command {
 }
 
 func newFirewallDeleteCmd() *cobra.Command {
-	var force bool
-
 	cmd := &cobra.Command{
 		Use:   "delete [firewall-id]",
 		Short: "Delete a firewall",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !force {
-				fmt.Printf("Are you sure you want to delete firewall %s? (yes/no): ", args[0])
-				var confirm string
-				fmt.Scanln(&confirm)
-				if confirm != "yes" {
-					fmt.Println("Aborted")
-					return nil
-				}
+			if err := confirm.Destructive(cmd, "delete firewall "+args[0], args[0]); err != nil {
+				return err
 			}
 
 			client := api.NewClient()
-			_, err := client.Delete("/v1/cloud/firewall/" + args[0])
+			resp, err := client.Delete("/v1/cloud/firewall/" + args[0])
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Firewall deleted successfully")
-			return nil
+			return output.Done(cmd, "Firewall deleted successfully", resp.Data)
 		},
 	}
 
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip confirmation")
+	confirm.AddFlags(cmd)
 
 	return cmd
 }
@@ -188,13 +178,12 @@ func newFirewallRuleAddCmd() *cobra.Command {
 				"remote_ip":   remoteIP,
 			}
 
-			_, err := client.Post("/v1/cloud/firewall/rule", body)
+			resp, err := client.Post("/v1/cloud/firewall/rule", body)
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Firewall rule added successfully")
-			return nil
+			return output.Done(cmd, "Firewall rule added successfully", resp.Data)
 		},
 	}
 
@@ -212,21 +201,26 @@ func newFirewallRuleAddCmd() *cobra.Command {
 }
 
 func newFirewallRuleDeleteCmd() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "delete [rule-id]",
 		Short: "Delete a firewall rule",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := confirm.Destructive(cmd, "delete firewall rule "+args[0], args[0]); err != nil {
+				return err
+			}
+
 			client := api.NewClient()
-			_, err := client.Delete("/v1/cloud/firewall/rule/" + args[0])
+			resp, err := client.Delete("/v1/cloud/firewall/rule/" + args[0])
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Firewall rule deleted successfully")
-			return nil
+			return output.Done(cmd, "Firewall rule deleted successfully", resp.Data)
 		},
 	}
+	confirm.AddFlags(cmd)
+	return cmd
 }
 
 func newFirewallAttachCmd() *cobra.Command {
@@ -238,7 +232,7 @@ func newFirewallAttachCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post("/v1/cloud/firewall/attach", map[string]interface{}{
+			resp, err := client.Post("/v1/cloud/firewall/attach", map[string]interface{}{
 				"firewall_id": args[0],
 				"server_id":   serverID,
 			})
@@ -246,8 +240,7 @@ func newFirewallAttachCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Println("Firewall attached successfully")
-			return nil
+			return output.Done(cmd, "Firewall attached successfully", resp.Data)
 		},
 	}
 
@@ -265,8 +258,12 @@ func newFirewallDetachCmd() *cobra.Command {
 		Short: "Detach firewall from server",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := confirm.Destructive(cmd, fmt.Sprintf("detach firewall %s from server %d", args[0], serverID), args[0]); err != nil {
+				return err
+			}
+
 			client := api.NewClient()
-			_, err := client.Post("/v1/cloud/firewall/detach", map[string]interface{}{
+			resp, err := client.Post("/v1/cloud/firewall/detach", map[string]interface{}{
 				"firewall_id": args[0],
 				"server_id":   serverID,
 			})
@@ -274,13 +271,14 @@ func newFirewallDetachCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Println("Firewall detached successfully")
-			return nil
+			return output.Done(cmd, "Firewall detached successfully", resp.Data)
 		},
 	}
 
 	cmd.Flags().IntVar(&serverID, "server", 0, "Server ID")
 	cmd.MarkFlagRequired("server")
+
+	confirm.AddFlags(cmd)
 
 	return cmd
 }

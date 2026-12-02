@@ -3,11 +3,14 @@ package cloud
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/mizbancloud/cli/pkg/api"
+	"github.com/mizbancloud/cli/pkg/confirm"
+	"github.com/mizbancloud/cli/pkg/output"
 )
 
 type Server struct {
@@ -48,8 +51,6 @@ func NewServerCmd() *cobra.Command {
 }
 
 func newServerListCmd() *cobra.Command {
-	var jsonOutput bool
-
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List all servers",
@@ -60,15 +61,13 @@ func newServerListCmd() *cobra.Command {
 				return err
 			}
 
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
+			}
+
 			var servers []Server
 			if err := json.Unmarshal(resp.Data, &servers); err != nil {
 				return fmt.Errorf("failed to parse servers: %w", err)
-			}
-
-			if jsonOutput {
-				output, _ := json.MarshalIndent(servers, "", "  ")
-				fmt.Println(string(output))
-				return nil
 			}
 
 			if len(servers) == 0 {
@@ -87,8 +86,6 @@ func newServerListCmd() *cobra.Command {
 			return nil
 		},
 	}
-
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
 
 	return cmd
 }
@@ -120,6 +117,9 @@ func newServerCreateCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if output.IsJSON(cmd) {
+				return output.Done(cmd, "Server created", resp.Data)
+			}
 
 			var server Server
 			if err := json.Unmarshal(resp.Data, &server); err != nil {
@@ -150,8 +150,6 @@ func newServerCreateCmd() *cobra.Command {
 }
 
 func newServerGetCmd() *cobra.Command {
-	var jsonOutput bool
-
 	cmd := &cobra.Command{
 		Use:   "get [server-id]",
 		Short: "Get server details",
@@ -163,15 +161,13 @@ func newServerGetCmd() *cobra.Command {
 				return err
 			}
 
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
+			}
+
 			var server Server
 			if err := json.Unmarshal(resp.Data, &server); err != nil {
 				return fmt.Errorf("failed to parse server: %w", err)
-			}
-
-			if jsonOutput {
-				output, _ := json.MarshalIndent(server, "", "  ")
-				fmt.Println(string(output))
-				return nil
 			}
 
 			fmt.Printf("ID:         %d\n", server.ID)
@@ -189,42 +185,67 @@ func newServerGetCmd() *cobra.Command {
 		},
 	}
 
-	cmd.Flags().BoolVar(&jsonOutput, "json", false, "Output as JSON")
-
 	return cmd
 }
 
 func newServerDeleteCmd() *cobra.Command {
-	var force bool
-
 	cmd := &cobra.Command{
 		Use:   "delete [server-id]",
 		Short: "Delete a server",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !force {
-				fmt.Printf("Are you sure you want to delete server %s? (yes/no): ", args[0])
-				var confirm string
-				fmt.Scanln(&confirm)
-				if confirm != "yes" {
-					fmt.Println("Aborted")
-					return nil
-				}
+			if err := confirm.Destructive(cmd, "permanently delete server "+args[0]+" and its data", args[0]); err != nil {
+				return err
 			}
 
 			client := api.NewClient()
-			_, err := client.Delete("/v1/cloud/servers/" + args[0])
+			resp, err := client.Delete("/v1/cloud/servers/" + args[0])
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Server deleted successfully")
-			return nil
+			return output.Done(cmd, "Server deleted successfully", resp.Data)
 		},
 	}
 
-	cmd.Flags().BoolVarP(&force, "force", "f", false, "Skip confirmation")
+	confirm.AddFlags(cmd)
 
+	return cmd
+}
+
+// newServerActionCmd builds a "<verb> [server-id]" command that sends one
+// request. Destructive actions (anything that interrupts a running server)
+// require confirmation.
+func newServerActionCmd(use, short, method, suffix, action, done string, destructive bool) *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   use + " [server-id]",
+		Short: short,
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if destructive {
+				if err := confirm.Destructive(cmd, action+" server "+args[0], args[0]); err != nil {
+					return err
+				}
+			}
+
+			client := api.NewClient()
+			endpoint := "/v1/cloud/servers/" + args[0] + suffix
+			var resp *api.Response
+			var err error
+			if method == http.MethodPost {
+				resp, err = client.Post(endpoint, nil)
+			} else {
+				resp, err = client.Put(endpoint, nil)
+			}
+			if err != nil {
+				return err
+			}
+			return output.Done(cmd, done, resp.Data)
+		},
+	}
+	if destructive {
+		confirm.AddFlags(cmd)
+	}
 	return cmd
 }
 
@@ -234,65 +255,10 @@ func newServerPowerCmd() *cobra.Command {
 		Short: "Power management commands",
 	}
 
-	cmd.AddCommand(&cobra.Command{
-		Use:   "on [server-id]",
-		Short: "Power on server",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			client := api.NewClient()
-			_, err := client.Put("/v1/cloud/servers/"+args[0]+"/power/on", nil)
-			if err != nil {
-				return err
-			}
-			fmt.Println("Server powering on...")
-			return nil
-		},
-	})
-
-	cmd.AddCommand(&cobra.Command{
-		Use:   "off [server-id]",
-		Short: "Power off server",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			client := api.NewClient()
-			_, err := client.Put("/v1/cloud/servers/"+args[0]+"/power/off", nil)
-			if err != nil {
-				return err
-			}
-			fmt.Println("Server powering off...")
-			return nil
-		},
-	})
-
-	cmd.AddCommand(&cobra.Command{
-		Use:   "reboot [server-id]",
-		Short: "Reboot server",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			client := api.NewClient()
-			_, err := client.Put("/v1/cloud/servers/"+args[0]+"/power/reboot", nil)
-			if err != nil {
-				return err
-			}
-			fmt.Println("Server rebooting...")
-			return nil
-		},
-	})
-
-	cmd.AddCommand(&cobra.Command{
-		Use:   "restart [server-id]",
-		Short: "Restart server",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			client := api.NewClient()
-			_, err := client.Put("/v1/cloud/servers/"+args[0]+"/power/restart", nil)
-			if err != nil {
-				return err
-			}
-			fmt.Println("Server restarting...")
-			return nil
-		},
-	})
+	cmd.AddCommand(newServerActionCmd("on", "Power on server", http.MethodPut, "/power/on", "power on", "Server powering on...", false))
+	cmd.AddCommand(newServerActionCmd("off", "Power off server", http.MethodPut, "/power/off", "power off", "Server powering off...", true))
+	cmd.AddCommand(newServerActionCmd("reboot", "Reboot server", http.MethodPut, "/power/reboot", "reboot", "Server rebooting...", true))
+	cmd.AddCommand(newServerActionCmd("restart", "Restart server", http.MethodPut, "/power/restart", "restart", "Server restarting...", true))
 
 	return cmd
 }
@@ -306,14 +272,13 @@ func newServerRenameCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client := api.NewClient()
-			_, err := client.Post("/v1/cloud/servers/"+args[0]+"/rename", map[string]string{
+			resp, err := client.Post("/v1/cloud/servers/"+args[0]+"/rename", map[string]string{
 				"name": name,
 			})
 			if err != nil {
 				return err
 			}
-			fmt.Printf("Server renamed to %s\n", name)
-			return nil
+			return output.Done(cmd, fmt.Sprintf("Server renamed to %s", name), resp.Data)
 		},
 	}
 
@@ -333,6 +298,10 @@ func newServerVNCCmd() *cobra.Command {
 			resp, err := client.Get("/v1/cloud/servers/" + args[0] + "/access/vnc")
 			if err != nil {
 				return err
+			}
+
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var vnc struct {
@@ -358,6 +327,10 @@ func newServerLogsCmd() *cobra.Command {
 			resp, err := client.Get("/v1/cloud/servers/" + args[0] + "/logs")
 			if err != nil {
 				return err
+			}
+
+			if output.IsJSON(cmd) {
+				return output.JSON(cmd, resp.Data)
 			}
 
 			var logs []struct {
@@ -397,8 +370,8 @@ func newServerReportsCmd() *cobra.Command {
 				return err
 			}
 
-			fmt.Println(string(resp.Data))
-			return nil
+			// The report format varies; show it as JSON in both modes.
+			return output.JSON(cmd, resp.Data)
 		},
 	}
 }
@@ -409,23 +382,28 @@ func newServerRebuildCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "rebuild [server-id]",
 		Short: "Rebuild server with new OS",
+		Long:  "Reinstall the server with a new operating system. All data on the server's disk is erased.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := confirm.Destructive(cmd, "rebuild server "+args[0]+" with "+os+" (all data on its disk will be erased)", args[0]); err != nil {
+				return err
+			}
+
 			client := api.NewClient()
-			_, err := client.Put("/v1/cloud/servers/"+args[0]+"/rebuild/software", map[string]string{
+			resp, err := client.Put("/v1/cloud/servers/"+args[0]+"/rebuild/software", map[string]string{
 				"os": os,
 			})
 			if err != nil {
 				return err
 			}
 
-			fmt.Println("Server rebuild initiated...")
-			return nil
+			return output.Done(cmd, "Server rebuild initiated...", resp.Data)
 		},
 	}
 
 	cmd.Flags().StringVar(&os, "os", "", "New operating system")
 	cmd.MarkFlagRequired("os")
+	confirm.AddFlags(cmd)
 
 	return cmd
 }
@@ -436,42 +414,18 @@ func newServerRescueCmd() *cobra.Command {
 		Short: "Rescue mode commands",
 	}
 
-	cmd.AddCommand(&cobra.Command{
-		Use:   "enable [server-id]",
-		Short: "Enable rescue mode",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			client := api.NewClient()
-			_, err := client.Post("/v1/cloud/servers/"+args[0]+"/rescue", nil)
-			if err != nil {
-				return err
-			}
-			fmt.Println("Rescue mode enabled")
-			return nil
-		},
-	})
-
-	cmd.AddCommand(&cobra.Command{
-		Use:   "disable [server-id]",
-		Short: "Disable rescue mode",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			client := api.NewClient()
-			_, err := client.Post("/v1/cloud/servers/"+args[0]+"/unrescue", nil)
-			if err != nil {
-				return err
-			}
-			fmt.Println("Rescue mode disabled")
-			return nil
-		},
-	})
+	// Entering and leaving rescue mode both reboot the server.
+	cmd.AddCommand(newServerActionCmd("enable", "Enable rescue mode (reboots the server)", http.MethodPost, "/rescue", "reboot into rescue mode", "Rescue mode enabled", true))
+	cmd.AddCommand(newServerActionCmd("disable", "Disable rescue mode (reboots the server)", http.MethodPost, "/unrescue", "leave rescue mode and reboot", "Rescue mode disabled", true))
 
 	return cmd
 }
 
+// truncate shortens s to max characters (runes, not bytes).
 func truncate(s string, max int) string {
-	if len(s) <= max {
+	r := []rune(s)
+	if len(r) <= max {
 		return s
 	}
-	return s[:max-3] + "..."
+	return string(r[:max-3]) + "..."
 }
