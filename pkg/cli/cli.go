@@ -58,6 +58,7 @@ Destructive commands ask for confirmation; pass --yes when not running in a term
 
 	// Ticket commands
 	rootCmd.AddCommand(ticket.NewTicketCmd())
+	rootCmd.AddCommand(newMCPCmd())
 
 	return rootCmd
 }
