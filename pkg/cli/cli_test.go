@@ -125,7 +125,7 @@ var destructiveInvocations = [][]string{
 	{"cluster", "unassign", "--domain", "1", "--cluster", "2", "--path", "3"},
 	{"page-rules", "delete-path", "5", "--domain", "1"},
 	{"page-rules", "delete-rule", "--domain", "1", "--path", "2", "--type", "cache"},
-	{"custom-pages", "delete", "--domain", "1", "--code", "503"},
+	{"custom-pages", "delete", "--domain", "1", "--page", "e403waf"},
 	{"log-forwarder", "delete", "5", "--domain", "1"},
 	{"profile", "api-keys", "delete", "5"},
 }
