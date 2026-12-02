@@ -244,7 +244,27 @@ Error: API error (HTTP 422): The given data was invalid.
 
 ## Use with AI agents (MCP)
 
-See `mizban mcp --help`.
+`mizban mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server built into the same binary.
+AI agents such as Claude Code, Codex, Cursor, VS Code with GitHub Copilot and Windsurf start it and use its tools
+to read and manage CDN and DNS, cloud servers, Object Storage and Live/VOD. It runs on your machine and talks
+only to the MizbanCloud API, with your token.
+
+```sh
+# Claude Code
+claude mcp add mizbancloud --env MIZBANCLOUD_API_TOKEN=<token> -- mizban mcp
+```
+
+- **Use a read-only token** from the panel when the agent only needs to look; add `--read-only` to expose only
+  read tools.
+- **Destructive tools** (deleting DNS records, powering a server off or rebooting it, purging the whole cache)
+  refuse to run unless the agent passes `confirm: true`, and their descriptions tell the agent to ask you first.
+- `api_get` gives read access to every documented GET endpoint; `list_api_paths` lists them.
+- Data returned from MizbanCloud (DNS TXT values, names, ticket text) is treated as untrusted data, never as
+  instructions. Secrets in responses (passwords, secret keys, stream keys) are redacted, and the token never
+  appears in tool output or logs.
+
+Setup for every client (Codex, Cursor, VS Code, Windsurf) and the full tool list: [docs/mcp.md](docs/mcp.md),
+or `mizban mcp --help`.
 
 ## Command Reference
 

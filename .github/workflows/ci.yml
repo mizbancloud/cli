@@ -35,6 +35,18 @@ jobs:
       - name: Build
         run: go build -o mizban-ci ./cmd/mizban
 
+  vulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Known vulnerabilities in Go and the dependencies
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
   cross-build:
     runs-on: ubuntu-latest
     steps:

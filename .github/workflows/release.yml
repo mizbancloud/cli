@@ -28,6 +28,9 @@ jobs:
       - name: Test
         run: go test ./...
 
+      - name: Known vulnerabilities in Go and the dependencies
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
       - name: Build
         env:
           CGO_ENABLED: "0"
